@@ -32,12 +32,12 @@ STATS:
         ANGLE_SEP: 0
         CLOCKWISE: True
         BAR_COLOR: 57, 255, 20
-        BAR_BACKGROUND_COLOR: 15, 50, 10
+        BAR_BACKGROUND_COLOR: 10, 40, 10
         DRAW_BAR_BACKGROUND: True
         BAR_DECORATION: Ellipse
         SHOW_TEXT: True
         SHOW_UNIT: True
-        FONT: roboto/Roboto-Bold.ttf
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 28
         FONT_COLOR: 57, 255, 20
         BACKGROUND_IMAGE: background.png
@@ -57,7 +57,7 @@ STATS:
         Y: 34
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 16
-        FONT_COLOR: 238, 238, 238
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
       GRAPH:
         SHOW: False
@@ -71,10 +71,10 @@ STATS:
         SHOW: True
         SHOW_UNIT: True
         X: 170
-        Y: 68
+        Y: 72
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
-        FONT_SIZE: 24
-        FONT_COLOR: 248, 149, 4
+        FONT_SIZE: 22
+        FONT_COLOR: 255, 120, 0
         BACKGROUND_IMAGE: background.png
       GRAPH:
         SHOW: False
@@ -103,22 +103,29 @@ STATS:
         WIDTH: 6
         MIN_VALUE: 0
         MAX_VALUE: 100
-        ANGLE_START: 220
-        ANGLE_END: 220
+        ANGLE_START: 135
+        ANGLE_END: 405
         ANGLE_STEPS: 10
         ANGLE_SEP: 0
         CLOCKWISE: True
-        BAR_COLOR: 248, 149, 4
-        BAR_BACKGROUND_COLOR: 60, 35, 10
+        BAR_COLOR: 255, 120, 0
+        BAR_BACKGROUND_COLOR: 50, 20, 0
         DRAW_BAR_BACKGROUND: True
         SHOW_TEXT: True
         SHOW_UNIT: True
-        FONT: roboto/Roboto-Bold.ttf
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 9
-        FONT_COLOR: 248, 149, 4
+        FONT_COLOR: 255, 120, 0
         BACKGROUND_IMAGE: background.png
       TEXT:
-        SHOW: False
+        SHOW: True
+        SHOW_UNIT: True
+        X: 170
+        Y: 148
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 255, 120, 0
+        BACKGROUND_IMAGE: background.png
       GRAPH:
         SHOW: False
       LINE_GRAPH:
@@ -129,7 +136,7 @@ STATS:
         SHOW: True
         SHOW_UNIT: False
         X: 170
-        Y: 106
+        Y: 110
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 16
         FONT_COLOR: 57, 255, 20
@@ -152,19 +159,26 @@ STATS:
         ANGLE_STEPS: 20
         ANGLE_SEP: 0
         CLOCKWISE: True
-        BAR_COLOR: 110, 13, 208
-        BAR_BACKGROUND_COLOR: 30, 4, 55
+        BAR_COLOR: 189, 0, 255
+        BAR_BACKGROUND_COLOR: 35, 5, 50
         DRAW_BAR_BACKGROUND: True
         BAR_DECORATION: Ellipse
         SHOW_TEXT: True
         SHOW_UNIT: True
-        FONT: roboto/Roboto-Bold.ttf
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 28
-        FONT_COLOR: 238, 238, 238
+        FONT_COLOR: 189, 0, 255
         BACKGROUND_IMAGE: background.png
         TEXT_OFFSET: [0, -5]
       TEXT:
-        SHOW: False
+        SHOW: True
+        SHOW_UNIT: True
+        X: 170
+        Y: 422
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 189, 0, 255
+        BACKGROUND_IMAGE: background.png
       GRAPH:
         SHOW: False
       LINE_GRAPH:
@@ -174,10 +188,10 @@ STATS:
         SHOW: True
         SHOW_UNIT: True
         X: 170
-        Y: 266
+        Y: 270
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 14
-        FONT_COLOR: 238, 238, 238
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
       GRAPH:
         SHOW: False
@@ -203,10 +217,10 @@ STATS:
         SHOW: True
         SHOW_UNIT: True
         X: 170
-        Y: 300
+        Y: 308
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
-        FONT_SIZE: 24
-        FONT_COLOR: 248, 149, 4
+        FONT_SIZE: 22
+        FONT_COLOR: 255, 120, 0
         BACKGROUND_IMAGE: background.png
       RADIAL:
         SHOW: False
@@ -219,10 +233,10 @@ STATS:
         SHOW: True
         SHOW_UNIT: False
         X: 170
-        Y: 406
+        Y: 186
         MIN_SIZE: 4
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
-        FONT_SIZE: 20
+        FONT_SIZE: 18
         FONT_COLOR: 57, 255, 20
         BACKGROUND_IMAGE: background.png
       RADIAL:
@@ -240,22 +254,29 @@ STATS:
         WIDTH: 6
         MIN_VALUE: 0
         MAX_VALUE: 100
-        ANGLE_START: 220
-        ANGLE_END: 220
+        ANGLE_START: 135
+        ANGLE_END: 405
         ANGLE_STEPS: 10
         ANGLE_SEP: 0
         CLOCKWISE: False
-        BAR_COLOR: 248, 149, 4
-        BAR_BACKGROUND_COLOR: 60, 35, 10
+        BAR_COLOR: 255, 120, 0
+        BAR_BACKGROUND_COLOR: 50, 20, 0
         DRAW_BAR_BACKGROUND: True
         SHOW_TEXT: True
         SHOW_UNIT: True
-        FONT: roboto/Roboto-Bold.ttf
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 9
-        FONT_COLOR: 248, 149, 4
+        FONT_COLOR: 255, 120, 0
         BACKGROUND_IMAGE: background.png
       TEXT:
-        SHOW: False
+        SHOW: True
+        SHOW_UNIT: True
+        X: 170
+        Y: 384
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 255, 120, 0
+        BACKGROUND_IMAGE: background.png
       GRAPH:
         SHOW: False
       LINE_GRAPH:
@@ -274,7 +295,7 @@ STATS:
         SHOW: True
         SHOW_UNIT: False
         X: 170
-        Y: 338
+        Y: 346
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 16
         FONT_COLOR: 57, 255, 20
@@ -287,12 +308,12 @@ STATS:
       GRAPH:
         SHOW: True
         X: 12
-        Y: 470
+        Y: 468
         WIDTH: 188
-        HEIGHT: 6
+        HEIGHT: 8
         MIN_VALUE: 0
         MAX_VALUE: 100
-        BAR_COLOR: 110, 13, 208
+        BAR_COLOR: 189, 0, 255
         BAR_OUTLINE: False
         BACKGROUND_IMAGE: background.png
       USED:
@@ -303,10 +324,10 @@ STATS:
         SHOW: True
         SHOW_UNIT: True
         X: 210
-        Y: 464
-        FONT: roboto/Roboto-Bold.ttf
+        Y: 462
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 14
-        FONT_COLOR: 110, 13, 208
+        FONT_COLOR: 189, 0, 255
         BACKGROUND_IMAGE: background.png
   NET:
     INTERVAL: 1

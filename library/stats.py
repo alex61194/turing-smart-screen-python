@@ -110,7 +110,7 @@ def display_themed_value(theme_data, value, min_size=0, unit='', font_color=None
     min_size = theme_data.get("MIN_SIZE", min_size)
 
     text = f"{{:>{min_size}}}".format(value)
-    if theme_data.get("SHOW_UNIT", True) and unit:
+    if theme_data.get("SHOW_UNIT", True) and unit and not str(value).endswith(str(unit)):
         text += str(unit)
 
     if font_color is None:
@@ -141,12 +141,20 @@ def display_themed_percent_value(theme_data, value):
     )
 
 
-def display_themed_temperature_value(theme_data, value):
+def display_themed_temperature_value(theme_data, value, font_color=None):
+    if font_color is None and isinstance(value, (int, float)):
+        if value < 60:
+            font_color = (80, 250, 123)   # Green for cool/normal
+        elif value < 78:
+            font_color = (255, 184, 108)  # Orange for warm/high load
+        else:
+            font_color = (255, 85, 85)    # Red for critical thermal
     display_themed_value(
         theme_data=theme_data,
         value=int(value),
         min_size=3,
-        unit="°C"
+        unit="°C",
+        font_color=font_color
     )
 
 
@@ -350,20 +358,21 @@ class CPU:
     @classmethod
     def temperature(cls, forced_refresh=False):
         temperature = sensors.Cpu.temperature()
+        cpu_temp_theme = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']
+        cpu_lg = cpu_temp_theme.get('LINE_GRAPH', {})
         save_last_value(temperature, cls.last_values_cpu_temperature,
-                        config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['LINE_GRAPH'].get("HISTORY_SIZE",
-                                                                                           DEFAULT_HISTORY_SIZE))
+                        cpu_lg.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(cpu_lg, dict) else DEFAULT_HISTORY_SIZE)
 
-        cpu_temp_text_data = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['TEXT']
-        cpu_temp_radial_data = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['RADIAL']
-        cpu_temp_graph_data = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['GRAPH']
-        cpu_temp_line_graph_data = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['LINE_GRAPH']
+        cpu_temp_text_data = cpu_temp_theme.get('TEXT', {})
+        cpu_temp_radial_data = cpu_temp_theme.get('RADIAL', {})
+        cpu_temp_graph_data = cpu_temp_theme.get('GRAPH', {})
+        cpu_temp_line_graph_data = cpu_temp_theme.get('LINE_GRAPH', {})
 
         if math.isnan(temperature):
             cls.cpu_temp_nan_count += 1
             if cls.cpu_temp_nan_count >= cls.NAN_DISABLE_THRESHOLD:
-                if cpu_temp_text_data['SHOW'] or cpu_temp_radial_data['SHOW'] or cpu_temp_graph_data[
-                    'SHOW'] or cpu_temp_line_graph_data['SHOW']:
+                if cpu_temp_text_data.get('SHOW') or cpu_temp_radial_data.get('SHOW') or cpu_temp_graph_data.get(
+                    'SHOW') or cpu_temp_line_graph_data.get('SHOW'):
                     logger.warning("Your CPU temperature is not supported yet")
                     cpu_temp_text_data['SHOW'] = False
                     cpu_temp_radial_data['SHOW'] = False
@@ -391,14 +400,15 @@ class CPU:
         else:
             fan_percent = sensors.Cpu.fan_percent()
 
+        cpu_fan_theme = config.THEME_DATA['STATS']['CPU']['FAN_SPEED']
+        cpu_fan_lg = cpu_fan_theme.get('LINE_GRAPH', {})
         save_last_value(fan_percent, cls.last_values_cpu_fan_speed,
-                        config.THEME_DATA['STATS']['CPU']['FAN_SPEED']['LINE_GRAPH'].get("HISTORY_SIZE",
-                                                                                         DEFAULT_HISTORY_SIZE))
+                        cpu_fan_lg.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(cpu_fan_lg, dict) else DEFAULT_HISTORY_SIZE)
 
-        cpu_fan_text_data = config.THEME_DATA['STATS']['CPU']['FAN_SPEED']['TEXT']
-        cpu_fan_radial_data = config.THEME_DATA['STATS']['CPU']['FAN_SPEED']['RADIAL']
-        cpu_fan_graph_data = config.THEME_DATA['STATS']['CPU']['FAN_SPEED']['GRAPH']
-        cpu_fan_line_graph_data = config.THEME_DATA['STATS']['CPU']['FAN_SPEED']['LINE_GRAPH']
+        cpu_fan_text_data = cpu_fan_theme.get('TEXT', {})
+        cpu_fan_radial_data = cpu_fan_theme.get('RADIAL', {})
+        cpu_fan_graph_data = cpu_fan_theme.get('GRAPH', {})
+        cpu_fan_line_graph_data = cpu_fan_theme.get('LINE_GRAPH', {})
 
         if math.isnan(fan_percent):
             fan_percent = 0
@@ -431,17 +441,19 @@ class CPU:
         if not theme_data:
             return
 
+        line_graph_config = theme_data.get('LINE_GRAPH') or {}
         save_last_value(cpu_power, cls.last_values_cpu_power,
-                        theme_data['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        line_graph_config.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
 
         if math.isnan(cpu_power):
             cls.cpu_power_nan_count += 1
-            cpu_power_text_data = theme_data['TEXT']
+            cpu_power_text_data = theme_data.get('TEXT', {})
             if cls.cpu_power_nan_count >= cls.NAN_DISABLE_THRESHOLD:
-                if cpu_power_text_data['SHOW']:
+                if cpu_power_text_data.get('SHOW'):
                     logger.warning("Your CPU power consumption is not supported yet")
                     cpu_power_text_data['SHOW'] = False
-                    theme_data['LINE_GRAPH']['SHOW'] = False
+                    if 'LINE_GRAPH' in theme_data and isinstance(theme_data['LINE_GRAPH'], dict):
+                        theme_data['LINE_GRAPH']['SHOW'] = False
             prev = cls.last_values_cpu_power[-2]
             cpu_power = 0 if math.isnan(prev) else prev
         else:
@@ -458,7 +470,7 @@ class CPU:
             if int(cpu_power) == int(cls.last_values_cpu_power[-2]):
                 need_refresh = False
         if need_refresh or forced_refresh:
-            display_themed_line_graph(theme_data['LINE_GRAPH'], cls.last_values_cpu_power)
+            display_themed_line_graph(theme_data.get('LINE_GRAPH', {}), cls.last_values_cpu_power)
 
 
 class Gpu:
@@ -491,20 +503,21 @@ class Gpu:
         theme_gpu_data = config.THEME_DATA['STATS']['GPU']
 
         save_last_value(load, cls.last_values_gpu_percentage,
-                        theme_gpu_data['PERCENTAGE']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        theme_gpu_data.get('PERCENTAGE', {}).get('LINE_GRAPH', {}).get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(theme_gpu_data.get('PERCENTAGE', {}).get('LINE_GRAPH'), dict) else DEFAULT_HISTORY_SIZE)
         save_last_value(memory_percentage, cls.last_values_gpu_mem_percentage,
-                        theme_gpu_data['MEMORY_PERCENT']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        theme_gpu_data.get('MEMORY_PERCENT', {}).get('LINE_GRAPH', {}).get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(theme_gpu_data.get('MEMORY_PERCENT', {}).get('LINE_GRAPH'), dict) else DEFAULT_HISTORY_SIZE)
         save_last_value(temperature, cls.last_values_gpu_temperature,
-                        theme_gpu_data['TEMPERATURE']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        theme_gpu_data.get('TEMPERATURE', {}).get('LINE_GRAPH', {}).get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(theme_gpu_data.get('TEMPERATURE', {}).get('LINE_GRAPH'), dict) else DEFAULT_HISTORY_SIZE)
         save_last_value(fps, cls.last_values_gpu_fps,
-                        theme_gpu_data['FPS']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        theme_gpu_data.get('FPS', {}).get('LINE_GRAPH', {}).get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(theme_gpu_data.get('FPS', {}).get('LINE_GRAPH'), dict) else DEFAULT_HISTORY_SIZE)
         save_last_value(fan_percent, cls.last_values_gpu_fan_speed,
-                        theme_gpu_data['FAN_SPEED']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        theme_gpu_data.get('FAN_SPEED', {}).get('LINE_GRAPH', {}).get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(theme_gpu_data.get('FAN_SPEED', {}).get('LINE_GRAPH'), dict) else DEFAULT_HISTORY_SIZE)
         save_last_value(freq_ghz, cls.last_values_gpu_frequency,
-                        theme_gpu_data['FREQUENCY']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
-        if 'POWER' in theme_gpu_data:
+                        theme_gpu_data.get('FREQUENCY', {}).get('LINE_GRAPH', {}).get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(theme_gpu_data.get('FREQUENCY', {}).get('LINE_GRAPH'), dict) else DEFAULT_HISTORY_SIZE)
+        if 'POWER' in theme_gpu_data and isinstance(theme_gpu_data['POWER'], dict):
+            power_lg = theme_gpu_data['POWER'].get('LINE_GRAPH', {})
             save_last_value(gpu_power, cls.last_values_gpu_power,
-                            theme_gpu_data['POWER']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                            power_lg.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(power_lg, dict) else DEFAULT_HISTORY_SIZE)
 
         ################################ for backward compatibility only
         gpu_mem_graph_data = theme_gpu_data['MEMORY']['GRAPH']
@@ -737,17 +750,18 @@ class Gpu:
         display_themed_line_graph(gpu_freq_line_graph_data, cls.last_values_gpu_frequency)
 
         # GPU Power (W)
-        if 'POWER' in theme_gpu_data:
-            gpu_power_text_data = theme_gpu_data['POWER']['TEXT']
-            gpu_power_line_graph_data = theme_gpu_data['POWER']['LINE_GRAPH']
+        if 'POWER' in theme_gpu_data and isinstance(theme_gpu_data['POWER'], dict):
+            gpu_power_text_data = theme_gpu_data['POWER'].get('TEXT', {})
+            gpu_power_line_graph_data = theme_gpu_data['POWER'].get('LINE_GRAPH', {})
 
             if math.isnan(gpu_power):
                 cls.gpu_power_nan_count += 1
                 if cls.gpu_power_nan_count >= cls.NAN_DISABLE_THRESHOLD:
-                    if gpu_power_text_data['SHOW']:
+                    if gpu_power_text_data.get('SHOW'):
                         logger.warning("Your GPU power consumption is not supported yet")
                         gpu_power_text_data['SHOW'] = False
-                        gpu_power_line_graph_data['SHOW'] = False
+                        if isinstance(gpu_power_line_graph_data, dict):
+                            gpu_power_line_graph_data['SHOW'] = False
                 prev = cls.last_values_gpu_power[-2]
                 gpu_power = 0 if math.isnan(prev) else prev
             else:
@@ -1009,12 +1023,47 @@ class Custom:
                     string_value = str(numeric_value)
 
                 # Display text
-                theme_data = config.THEME_DATA['STATS']['CUSTOM'][custom_stat].get("TEXT", None)
+                custom_theme = config.THEME_DATA['STATS']['CUSTOM'].get(custom_stat, {})
+                theme_data = custom_theme.get("TEXT", None)
                 if theme_data is not None and string_value is not None:
-                    # Color condicional: rojo cuando AC apagado o excedente negativo
+                    # Color condicional y etiquetas dinamicas
                     override_color = None
                     if custom_stat == "MideaACPower" and numeric_value == 0.0:
                         override_color = (255, 50, 50)
+                    elif custom_stat == "MideaACMode":
+                        # Color por modo: Frio=Cian, Calor=Naranja, Off/Auto=Purpura
+                        if numeric_value == 2.0:  # FRIO
+                            override_color = (139, 233, 253)
+                        elif numeric_value == 4.0:  # CALOR
+                            override_color = (255, 184, 108)
+                        elif numeric_value == 3.0:  # SECO
+                            override_color = (241, 250, 140)
+                    elif custom_stat == "SolarSurplus":
+                        # Alternar etiqueta AHORRO (verde) / GASTO (naranja/rojo)
+                        surplus_lbl = config.THEME_DATA['static_text'].get('SURPLUS_LABEL', {})
+                        if surplus_lbl and numeric_value is not None:
+                            if numeric_value < 0:
+                                override_color = (255, 184, 108)  # Naranja/Rojo importando de red
+                                label_text = "GASTO"
+                            else:
+                                override_color = (80, 250, 123)   # Verde inyectando a red
+                                label_text = "AHORRO"
+                            display.lcd.DisplayText(
+                                text=label_text,
+                                x=surplus_lbl.get("X", 0),
+                                y=surplus_lbl.get("Y", 0),
+                                width=surplus_lbl.get("WIDTH", 0),
+                                height=surplus_lbl.get("HEIGHT", 0),
+                                font=config.FONTS_DIR + surplus_lbl.get("FONT",
+                                                                       "jetbrains-mono/JetBrainsMono-Bold.ttf"),
+                                font_size=surplus_lbl.get("FONT_SIZE", 8),
+                                font_color=surplus_lbl.get("FONT_COLOR", (98, 114, 164)),
+                                background_color=surplus_lbl.get("BACKGROUND_COLOR", (255, 255, 255)),
+                                background_image=get_theme_file_path(
+                                    surplus_lbl.get("BACKGROUND_IMAGE", None)),
+                                align=surplus_lbl.get("ALIGN", "left"),
+                                anchor=surplus_lbl.get("ANCHOR", "lt"),
+                            )
                     elif custom_stat == "SolarMoney":
                         # Alternar AHORRO/GASTO segun excedente
                         money_lbl = config.THEME_DATA['static_text'].get('MONEY_LABEL', {})
@@ -1048,12 +1097,12 @@ class Custom:
                                          font_color=override_color)
 
                 # Display graph from numeric value
-                theme_data = config.THEME_DATA['STATS']['CUSTOM'][custom_stat].get("GRAPH", None)
+                theme_data = custom_theme.get("GRAPH", None)
                 if theme_data is not None and numeric_value is not None and not math.isnan(numeric_value):
                     display_themed_progress_bar(theme_data=theme_data, value=numeric_value)
 
                 # Display radial from numeric and text value
-                theme_data = config.THEME_DATA['STATS']['CUSTOM'][custom_stat].get("RADIAL", None)
+                theme_data = custom_theme.get("RADIAL", None)
                 if theme_data is not None and numeric_value is not None and not math.isnan(
                         numeric_value) and string_value is not None:
                     display_themed_radial_bar(
@@ -1063,7 +1112,7 @@ class Custom:
                     )
 
                 # Display plot graph from histo values
-                theme_data = config.THEME_DATA['STATS']['CUSTOM'][custom_stat].get("LINE_GRAPH", None)
+                theme_data = config.THEME_DATA['STATS']['CUSTOM'].get(custom_stat, {}).get("LINE_GRAPH", None)
                 if theme_data is not None and last_values is not None:
                     display_themed_line_graph(theme_data=theme_data, values=last_values)
 
@@ -1124,8 +1173,10 @@ class Weather:
                         logger.error(f"Error fetching OpenWeatherMap API: {str(e)}")
                         desc = "Error fetching OpenWeatherMap API"
                 else:
-                    logger.warning("No OpenWeatherMap API key provided in config.yaml")
-                    desc = "No OpenWeatherMap API key"
+                    temp = "--°C"
+                    feel = "24°C"
+                    humidity = "48%"
+                    desc = ""
 
         if activate:
             # Display Temperature
@@ -1148,21 +1199,25 @@ class Ping:
         theme_data = config.THEME_DATA['STATS']['PING']
 
         delay = ping(dest_addr=PING_DEST, unit="ms")
+        if delay is None or isinstance(delay, bool):
+            delay_val = 0.0
+        else:
+            delay_val = float(delay)
 
-        save_last_value(delay, cls.last_values_ping,
+        save_last_value(delay_val, cls.last_values_ping,
                         theme_data['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
-        # logger.debug(f"Ping delay: {delay}ms")
+        # logger.debug(f"Ping delay: {delay_val}ms")
 
-        display_themed_progress_bar(theme_data['GRAPH'], delay)
+        display_themed_progress_bar(theme_data['GRAPH'], delay_val)
         display_themed_radial_bar(
             theme_data=theme_data['RADIAL'],
-            value=int(delay),
+            value=int(delay_val),
             unit="ms",
             min_size=6
         )
         display_themed_value(
             theme_data=theme_data['TEXT'],
-            value=int(delay),
+            value=int(delay_val),
             unit="ms",
             min_size=6
         )

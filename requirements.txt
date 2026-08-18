@@ -38,6 +38,9 @@ msmart-ng~=0.7.0; sys_platform=="win32"
 fastapi~=0.115.0; sys_platform=="win32"
 uvicorn~=0.34.0; sys_platform=="win32"
 
+# Tuya/SmartLife lights control (lights_bridge.py) - local LAN
+tinytuya~=1.19.0; sys_platform=="win32"
+
 # FusionSolar scraping (sensors_custom.py) - requiere además: playwright install
 playwright~=1.49.0; sys_platform=="win32"
 
@@ -51,3 +54,6 @@ pyadl~=0.1; sys_platform=="win32"
 # Following packages are for LibreHardwareMonitor integration on Windows
 pythonnet~=3.0.5; sys_platform=="win32"
 pywin32>=311; sys_platform=="win32"
+
+# Windows System Media Transport Controls (Now Playing / Media info)
+winsdk~=1.0.0b10; sys_platform=="win32"

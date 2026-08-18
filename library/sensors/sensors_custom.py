@@ -24,9 +24,11 @@
 
 import math
 import platform
+import time
 from abc import ABC, abstractmethod
 from typing import List
 from urllib.parse import parse_qs, urlparse
+from library.log import logger
 
 
 # Custom data classes must be implemented in this file, inherit the CustomDataSource and implement its 2 methods
@@ -253,7 +255,51 @@ class _MideaACMonitor:
                     self._zero_since = now
                     self._tick_powers.clear()
 
-                self._cache["derived_power_w"] = self._power_w
+                if self._power_w > 0:
+                    self._cache["derived_power_w"] = self._power_w
+                else:
+                    self._cache["derived_power_w"] = self._estimate_ac_power_w(device)
+
+    def _estimate_ac_power_w(self, device) -> float:
+        """Estimación 100% por software de la potencia instantánea (W) según estados inverter."""
+        if not getattr(device, "power_state", False):
+            return 0.0
+
+        mode_val = getattr(device, "operational_mode", None)
+        mode_code = mode_val.value if hasattr(mode_val, "value") else mode_val
+
+        # Modo VENTILADOR únicamente
+        if mode_code == 1:
+            fan_val = getattr(device, "fan_speed", 40)
+            fan_code = fan_val.value if hasattr(fan_val, "value") else fan_val
+            if fan_code >= 80: return 50.0
+            if fan_code >= 40: return 35.0
+            return 20.0
+
+        # Modo DESHUMIDIFICACIÓN
+        if mode_code == 3:
+            return 500.0
+
+        # Modo FRÍO / CALOR / AUTO
+        indoor = getattr(device, "indoor_temperature", 24) or 24
+        target = getattr(device, "target_temperature", 24) or 24
+        delta = abs(indoor - target)
+
+        if delta >= 4:
+            base_w = 1450.0  # Rampa fuerte de enfriamiento/calefacción
+        elif delta >= 2:
+            base_w = 880.0   # Trabajo moderado del compresor
+        elif delta >= 1:
+            base_w = 480.0   # Próximo a consigna
+        else:
+            base_w = 260.0   # Mantenimiento inverter crucero
+
+        if getattr(device, "turbo", False):
+            base_w += 200.0
+        if getattr(device, "eco", False):
+            base_w = min(base_w, 650.0)
+
+        return base_w
 
     def get(self, key):
         with self._cache_lock:
@@ -262,6 +308,7 @@ class _MideaACMonitor:
     async def _refresh_loop(self):
         try:
             from msmart.device import AirConditioner
+            from msmart.discover import Discover
         except ImportError as e:
             _AC_LOGGER.error("msmart library not installed: %s", e)
             self._ready.set()
@@ -274,32 +321,61 @@ class _MideaACMonitor:
             self._ready.set()
             return
 
-        device = AirConditioner(
-            ip=creds["ip"],
-            device_id=creds["device_id"],
-            port=creds["port"],
-        )
+        device_id = creds["device_id"]
+        current_ip = creds["ip"]
+        port = creds["port"]
+        token = creds["token"]
+        key = creds["key"]
 
-        try:
-            await device.authenticate(token=creds["token"], key=creds["key"])
-            device.enable_energy_usage_requests = True
-            self._ready.set()
-            await device.refresh()
-            self._update_cache(device)
-            _AC_LOGGER.info("Midea AC authenticated: indoor=%.1fC, total=%.1fkWh",
-                            device.indoor_temperature,
-                            device.get_total_energy_usage() or 0)
-        except Exception as e:
-            _AC_LOGGER.error("Midea AC auth failed: %s", e)
-            self._ready.set()
-            return
+        device = None
+        authenticated = False
 
         while self._running:
+            if not authenticated:
+                try:
+                    device = AirConditioner(ip=current_ip, device_id=device_id, port=port)
+                    await device.authenticate(token=token, key=key)
+                    device.enable_energy_usage_requests = True
+                    authenticated = True
+                    self._ready.set()
+                    await device.refresh()
+                    self._update_cache(device)
+                    _AC_LOGGER.info("Midea AC authenticated (%s): indoor=%.1fC, total=%.1fkWh",
+                                    current_ip,
+                                    device.indoor_temperature,
+                                    device.get_total_energy_usage() or 0)
+                except Exception as e:
+                    _AC_LOGGER.warning("Midea AC auth failed at %s: %s. Intentando autodescubrir en LAN...", current_ip, e)
+                    try:
+                        discovered = await Discover.discover()
+                        found_ip = None
+                        for d in discovered:
+                            d_id = getattr(d, "id", None) or getattr(d, "device_id", None)
+                            if d_id == device_id or str(d_id) == str(device_id):
+                                found_ip = getattr(d, "ip", None)
+                                break
+                        if found_ip and found_ip != current_ip:
+                            _AC_LOGGER.info("Midea AC re-descubierto en nueva IP: %s (antes: %s)", found_ip, current_ip)
+                            current_ip = found_ip
+                            creds["ip"] = found_ip
+                            try:
+                                with open(_CREDS_PATH, "w") as f:
+                                    json.dump(creds, f, indent=2)
+                            except Exception:
+                                pass
+                    except Exception as disc_err:
+                        _AC_LOGGER.warning("Midea AC discovery error: %s", disc_err)
+
+                    self._ready.set()
+                    await asyncio.sleep(15)
+                    continue
+
             try:
                 await device.refresh()
                 self._update_cache(device)
             except Exception as e:
                 _AC_LOGGER.warning("Midea AC refresh error: %s", e)
+                authenticated = False
 
             await asyncio.sleep(5)
 
@@ -691,6 +767,14 @@ class _FusionSolarMonitor:
                     user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                 )
                 page = context.new_page()
+
+                def _block_heavy_resources(route):
+                    if route.request.resource_type in ["image", "media", "font"]:
+                        route.abort()
+                    else:
+                        route.continue_()
+
+                page.route("**/*", _block_heavy_resources)
                 station_dn = self._station_dn
 
                 def _capture_dn(response):
@@ -895,17 +979,20 @@ GRID_PRICE = 0.13     # precio por kWh importado de la red
 
 class SolarSurplus(_FusionSolarBase):
     def as_numeric(self) -> float:
-        return self._monitor.get("surplus_w")
+        return self._monitor.get("surplus_w") or 0.0
 
     def as_string(self) -> str:
         w = self._monitor.get("surplus_w")
-        if not self._monitor.ready:
-            return "-- W"
-        if w > 0:
-            return f"+{w:.0f} W"
-        elif w < 0:
-            return f"{w:.0f} W"
-        return "0 W"
+        if not self._monitor.ready or w is None:
+            return "--.-- €/h"
+        surplus_kw = w / 1000.0
+        if surplus_kw > 0:
+            earn_ph = surplus_kw * SURPLUS_PRICE
+            return f"+{earn_ph:.2f} €/h"
+        elif surplus_kw < 0:
+            cost_ph = abs(surplus_kw) * GRID_PRICE
+            return f"-{cost_ph:.2f} €/h"
+        return "0.00 €/h"
 
 
 class SolarMoney(_FusionSolarBase):
@@ -933,6 +1020,124 @@ class SolarMoney(_FusionSolarBase):
         return "0.00€/h"
 
 
+# ---------------------------------------------------------------------------
+# Media & Song Playing Integration (Windows System Media Transport Controls)
+# ---------------------------------------------------------------------------
+class _MediaMonitor:
+    _instance = None
+    _lock = threading.Lock()
+
+    def __init__(self):
+        self._cached_media = "Sin reproducción"
+        self._thread = None
+        self._running = False
+
+    @classmethod
+    def get_instance(cls):
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = cls()
+        return cls._instance
+
+    def _loop_func(self):
+        if platform.system() != "Windows":
+            return
+        try:
+            import asyncio
+            from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as MediaManager
+            from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status
+        except ImportError:
+            return
+
+        async def _fetch():
+            try:
+                manager = await MediaManager.request_async()
+                if not manager:
+                    return "Sin reproducción"
+                sessions = manager.get_sessions() or []
+                target_session = None
+                for s in sessions:
+                    try:
+                        pb = s.get_playback_info()
+                        if pb and pb.playback_status == Status.PLAYING:
+                            props = await s.try_get_media_properties_async()
+                            if props and (props.title or props.artist):
+                                target_session = s
+                                break
+                    except Exception:
+                        pass
+                if not target_session:
+                    try:
+                        curr = manager.get_current_session()
+                        if curr:
+                            props = await curr.try_get_media_properties_async()
+                            if props and (props.title or props.artist):
+                                target_session = curr
+                    except Exception:
+                        pass
+                if target_session:
+                    props = await target_session.try_get_media_properties_async()
+                    artist = MediaNowPlaying._clean_text(props.artist)
+                    title = MediaNowPlaying._clean_text(props.title)
+                    if artist and title:
+                        return f"{artist} - {title}"
+                    elif title:
+                        return title
+                    elif artist:
+                        return artist
+                return "Sin reproducción"
+            except Exception:
+                return "Sin reproducción"
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        while self._running:
+            try:
+                self._cached_media = loop.run_until_complete(_fetch())
+            except Exception:
+                pass
+            time.sleep(1.0)
+
+    def start(self):
+        if not self._running:
+            self._running = True
+            self._thread = threading.Thread(target=self._loop_func, daemon=True)
+            self._thread.start()
+
+    def get_media(self) -> str:
+        return self._cached_media
+
+
+class MediaNowPlaying(CustomDataSource):
+    @staticmethod
+    def _clean_text(text: str) -> str:
+        if not text:
+            return ""
+        try:
+            import unicodedata
+            charmap = {'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE'}
+            for k, v in charmap.items():
+                text = text.replace(k, v)
+            text = ''.join(c for c in unicodedata.normalize('NFD', text) if unicodedata.category(c) != 'Mn')
+            return text.strip()
+        except Exception:
+            return text.strip()
+
+    def as_numeric(self) -> float:
+        pass
+
+    def as_string(self) -> str:
+        text = _MediaMonitor.get_instance().get_media()
+        if len(text) > 34:
+            return text[:31] + "..."
+        return text
+
+    def last_values(self) -> List[float]:
+        pass
+
+
 # Arrancar monitores al importar para que empiecen a obtener datos cuanto antes.
 _MideaACMonitor.get_instance().start()
 _FusionSolarMonitor.get_instance().start()
+_MediaMonitor.get_instance().start()

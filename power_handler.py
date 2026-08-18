@@ -99,10 +99,11 @@ def stop_monitor_graceful():
             log(f"Monitor exited gracefully PID={pid}")
             monitor_proc = None
             return
+    _cf = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
     log(f"Graceful shutdown timeout, force killing PID={pid}")
     try:
         subprocess.run(["taskkill", "/f", "/pid", str(pid)],
-                       capture_output=True, timeout=5)
+                       capture_output=True, timeout=5, creationflags=_cf)
     except Exception:
         pass
     try:
@@ -196,6 +197,9 @@ def wnd_proc(hwnd, msg, wparam, lparam):
     return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
 
+_wnd_proc_cb = WNDPROC(wnd_proc)
+
+
 def main():
     log("=== Power handler starting ===")
     clear_shutdown_signal()
@@ -205,7 +209,7 @@ def main():
     wc = WNDCLASSEXW()
     wc.cbSize = sizeof(WNDCLASSEXW)
     wc.style = 0
-    wc.lpfnWndProc = ctypes.cast(WNDPROC(wnd_proc), ctypes.c_void_p).value
+    wc.lpfnWndProc = ctypes.cast(_wnd_proc_cb, ctypes.c_void_p).value
     wc.cbClsExtra = 0
     wc.cbWndExtra = 0
     wc.hInstance = hInstance

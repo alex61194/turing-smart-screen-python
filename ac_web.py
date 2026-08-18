@@ -32,6 +32,43 @@ BASE_DIR = Path(__file__).resolve().parent
 CREDS_PATH = BASE_DIR / "library" / "midea_ac_credentials.json"
 TEMPLATE_PATH = BASE_DIR / "templates" / "ac_index.html"
 
+
+async def _discover_midea_ac(known_device_id: int, timeout: int = 5):
+    """Descubre en LAN un dispositivo Midea por device_id usando broadcast UDP.
+
+    Returns (ip, port) o (None, None) si no se encuentra. Si se encuentra y el
+    IP cambió, actualiza el JSON de credenciales para que quede persistido.
+    """
+    try:
+        from msmart.discover import Discover
+    except ImportError:
+        _LOGGER.error("msmart library not installed, cannot discover")
+        return None, None
+    try:
+        _LOGGER.info("Buscando Midea AC en LAN (timeout=%ds)...", timeout)
+        devices = await Discover.discover(timeout=timeout, auto_connect=False)
+        for dev in devices:
+            if dev.id == known_device_id:
+                new_ip, new_port = str(dev.ip), dev.port
+                _LOGGER.info("Midea AC encontrado en %s:%d", new_ip, new_port)
+                try:
+                    with open(CREDS_PATH) as f:
+                        creds = json.load(f)
+                    if creds.get("ip") != new_ip:
+                        creds["ip"] = new_ip
+                        with open(CREDS_PATH, "w") as f:
+                            json.dump(creds, f, indent=2)
+                        _LOGGER.info("IP del AC actualizada en %s -> %s", CREDS_PATH, new_ip)
+                except Exception as e:
+                    _LOGGER.warning("No se pudo actualizar el JSON de credenciales: %s", e)
+                return new_ip, new_port
+        _LOGGER.warning("No se encontro Midea AC id=%d (se hallaron %d dispositivos)",
+                        known_device_id, len(devices))
+    except Exception as e:
+        _LOGGER.error("Error en descubrimiento Midea AC: %s", e)
+    return None, None
+
+
 # --- Authentication ---------------------------------------------------------
 # The token authorizes every API call. MUST be set via env var to start.
 AUTH_TOKEN = os.environ.get("AC_WEB_TOKEN")
@@ -57,7 +94,7 @@ def verify_token(
     return AUTH_TOKEN
 
 
-app = FastAPI(title="AC Midea Control", dependencies=[Depends(verify_token)])
+app = FastAPI(title="AC Midea Control")
 
 _device = None
 _device_lock = None  # asyncio.Lock se crea en startup (necesita loop)
@@ -114,23 +151,56 @@ async def _get_device() -> AirConditioner:
                 device_id=creds["device_id"],
                 port=creds["port"],
             )
-            await _device.authenticate(token=creds["token"], key=creds["key"])
-            _device.enable_energy_usage_requests = True
-            _LOGGER.info("AC autenticado")
+            try:
+                await _device.authenticate(token=creds["token"], key=creds["key"])
+                _device.enable_energy_usage_requests = True
+                try:
+                    await _device.get_capabilities()
+                except Exception as e:
+                    _LOGGER.debug("get_capabilities fallo (no critico): %s", e)
+                _LOGGER.info("AC autenticado")
+            except Exception as e:
+                _LOGGER.error("AC auth fallo: %s. Intentando descubrimiento...", e)
+                new_ip, new_port = await _discover_midea_ac(creds["device_id"])
+                if new_ip:
+                    _LOGGER.info("Reintentando auth con nueva IP %s:%d", new_ip, new_port)
+                    _device = AirConditioner(
+                        ip=new_ip, device_id=creds["device_id"], port=new_port)
+                    await _device.authenticate(token=creds["token"], key=creds["key"])
+                    _device.enable_energy_usage_requests = True
+                    try:
+                        await _device.get_capabilities()
+                    except Exception as e:
+                        _LOGGER.debug("get_capabilities fallo (no critico): %s", e)
+                    _LOGGER.info("AC autenticado tras descubrimiento")
+                else:
+                    raise RuntimeError(f"No se pudo conectar al AC tras descubrimiento: {e}")
         return _device
 
 
 async def _refresh():
+    global _device
     dev = await _get_device()
     async with _device_lock:
-        await dev.refresh()
+        try:
+            await dev.refresh()
+        except Exception as e:
+            _LOGGER.warning("AC refresh fallo (%s). Reconectando en la proxima peticion...", e)
+            _device = None
+            raise
     return dev
 
 
 async def _apply():
+    global _device
     dev = await _get_device()
     async with _device_lock:
-        await dev.apply()
+        try:
+            await dev.apply()
+        except Exception as e:
+            _LOGGER.warning("AC apply fallo (%s). Reconectando en la proxima peticion...", e)
+            _device = None
+            raise
 
 
 def _status_dict(dev):
@@ -160,7 +230,7 @@ async def index():
     return HTMLResponse(TEMPLATE_PATH.read_text(encoding="utf-8"))
 
 
-@app.get("/api/status")
+@app.get("/api/status", dependencies=[Depends(verify_token)])
 async def api_status():
     try:
         dev = await _refresh()
@@ -169,7 +239,7 @@ async def api_status():
         return {"error": str(e)}
 
 
-@app.post("/api/power")
+@app.post("/api/power", dependencies=[Depends(verify_token)])
 async def api_power(on: bool = Query(...)):
     try:
         dev = await _get_device()
@@ -181,7 +251,7 @@ async def api_power(on: bool = Query(...)):
         return {"error": str(e)}
 
 
-@app.post("/api/mode")
+@app.post("/api/mode", dependencies=[Depends(verify_token)])
 async def api_mode(mode: str = Query(...)):
     try:
         code = MODE_VALUES.get(mode.upper())
@@ -196,7 +266,7 @@ async def api_mode(mode: str = Query(...)):
         return {"error": str(e)}
 
 
-@app.post("/api/temp")
+@app.post("/api/temp", dependencies=[Depends(verify_token)])
 async def api_temp(temp: float = Query(...)):
     try:
         if temp < 16 or temp > 30:
@@ -210,7 +280,7 @@ async def api_temp(temp: float = Query(...)):
         return {"error": str(e)}
 
 
-@app.post("/api/fan")
+@app.post("/api/fan", dependencies=[Depends(verify_token)])
 async def api_fan(speed: int = Query(...)):
     try:
         valid = [20, 40, 60, 80, 100, 102]

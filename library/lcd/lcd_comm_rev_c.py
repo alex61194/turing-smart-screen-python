@@ -129,6 +129,13 @@ class LcdCommRevC(LcdComm):
     def __init__(self, com_port: str = "AUTO", display_width: int = 480, display_height: int = 800,
                  update_queue: Optional[queue.Queue] = None):
         logger.debug("HW revision: C")
+        if display_width == 480 and display_height == 1920:
+            self.sub_revision = SubRevision.REV_8INCH
+        elif display_width == 480 and display_height == 800:
+            self.sub_revision = SubRevision.REV_5INCH
+        else:
+            self.sub_revision = SubRevision.REV_2INCH
+        self.rom_version = 0
         LcdComm.__init__(self, com_port, display_width, display_height, update_queue)
         self.openSerial()
 
@@ -310,12 +317,12 @@ class LcdCommRevC(LcdComm):
         self.orientation = orientation
         # logger.info(f"Call SetOrientation to: {self.orientation.name}")
 
-        # if self.orientation == Orientation.REVERSE_LANDSCAPE or self.orientation == Orientation.REVERSE_PORTRAIT:
-        #   b = Command.STARTMODE_DEFAULT.value + Padding.NULL.value + Command.FLIP_180.value + SleepInterval.OFF.value
-        #   self._send_command(Command.OPTIONS, payload=b)
-        # else:
-        b = Command.STARTMODE_DEFAULT.value + Padding.NULL.value + Command.NO_FLIP.value + SleepInterval.OFF.value
-        self._send_command(Command.OPTIONS, payload=b)
+        if self.orientation == Orientation.REVERSE_LANDSCAPE or self.orientation == Orientation.REVERSE_PORTRAIT:
+            b = Command.STARTMODE_DEFAULT.value + Padding.NULL.value + Command.FLIP_180.value + SleepInterval.OFF.value
+            self._send_command(Command.OPTIONS, payload=b)
+        else:
+            b = Command.STARTMODE_DEFAULT.value + Padding.NULL.value + Command.NO_FLIP.value + SleepInterval.OFF.value
+            self._send_command(Command.OPTIONS, payload=b)
 
     def DisplayPILImage(
             self,
@@ -355,10 +362,10 @@ class LcdCommRevC(LcdComm):
                     display_bmp_cmd = Command.DISPLAY_BITMAP_2INCH
                 elif self.sub_revision == SubRevision.REV_8INCH:
                     display_bmp_cmd = Command.DISPLAY_BITMAP_8INCH
+                else:
+                    display_bmp_cmd = Command.DISPLAY_BITMAP_5INCH
 
-                self._send_command(display_bmp_cmd,
-                                   payload=bytearray(
-                                       int(self.display_width * self.display_width / 64).to_bytes(2, "big")))
+                self._send_command(display_bmp_cmd, payload=bytearray(2))
                 self._send_command(Command.SEND_PAYLOAD,
                                    payload=bytearray(self._generate_full_image(image)),
                                    readsize=1024)

@@ -1,5 +1,5 @@
 ---
-author: "@SylwiaGo — modified: FPS + Weather Dos Hermanas"
+author: "@SylwiaGo — modified & enhanced: CyberDecimor HUD v4 (Pixel-Perfect)"
 
 display:
   DISPLAY_ORIENTATION: portrait
@@ -16,35 +16,47 @@ static_images:
 static_text:
   CPU_MODEL:
     TEXT: I7 12700K
-    X: 50
+    X: 40
     Y: 127
     FONT: generale-mono/GeneraleMonoA.ttf
     FONT_SIZE: 15
     FONT_COLOR: 255, 200, 255
     BACKGROUND_IMAGE: background.png
+
   GPU_MODEL:
     TEXT: 4070 RTX
-    X: 50
+    X: 40
     Y: 215
     FONT: generale-mono/GeneraleMonoA.ttf
     FONT_SIZE: 15
     FONT_COLOR: 255, 200, 255
     BACKGROUND_IMAGE: background.png
+
   RAM_MODEL:
     TEXT: VENGEANCE LPX 32GB
-    X: 50
+    X: 40
     Y: 303
     FONT: generale-mono/GeneraleMonoA.ttf
     FONT_SIZE: 15
     FONT_COLOR: 255, 200, 255
     BACKGROUND_IMAGE: background.png
+
   FPS_LABEL:
     TEXT: FPS
-    X: 43
+    X: 25
     Y: 380
     FONT: generale-mono/GeneraleMonoA.ttf
-    FONT_SIZE: 15
+    FONT_SIZE: 14
     FONT_COLOR: 255, 200, 255
+    BACKGROUND_IMAGE: background.png
+
+  MUSIC_LABEL:
+    TEXT: MEDIA
+    X: 25
+    Y: 418
+    FONT: generale-mono/GeneraleMonoA.ttf
+    FONT_SIZE: 12
+    FONT_COLOR: 255, 121, 198
     BACKGROUND_IMAGE: background.png
 
 STATS:
@@ -57,7 +69,7 @@ STATS:
         X: 175
         Y: 80
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 40
+        FONT_SIZE: 38
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
       GRAPH:
@@ -80,10 +92,10 @@ STATS:
       TEXT:
         SHOW: True
         SHOW_UNIT: True
-        X: 90
+        X: 105
         Y: 80
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 16
+        FONT_SIZE: 15
         FONT_COLOR: 255, 200, 255
         BACKGROUND_IMAGE: background.png
       GRAPH:
@@ -97,10 +109,10 @@ STATS:
       TEXT:
         SHOW: True
         SHOW_UNIT: True
-        X: 28
+        X: 40
         Y: 80
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 16
+        FONT_SIZE: 15
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
       GRAPH:
@@ -124,8 +136,6 @@ STATS:
       INTERVAL: 5
       TEXT:
         SHOW: False
-        X: 320
-        Y: 500
       RADIAL:
         SHOW: False
       GRAPH:
@@ -136,7 +146,7 @@ STATS:
       INTERVAL: 1
       TEXT:
         SHOW: True
-        SHOW_UNIT: False
+        SHOW_UNIT: True
         X: 175
         Y: 127
         FONT: generale-mono/GeneraleMonoA.ttf
@@ -145,6 +155,7 @@ STATS:
         BACKGROUND_IMAGE: background.png
       LINE_GRAPH:
         SHOW: False
+
   GPU:
     INTERVAL: 1
     PERCENTAGE:
@@ -165,7 +176,7 @@ STATS:
         X: 175
         Y: 168
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 40
+        FONT_SIZE: 38
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
       RADIAL:
@@ -176,10 +187,10 @@ STATS:
       TEXT:
         SHOW: True
         SHOW_UNIT: True
-        X: 90
+        X: 105
         Y: 167
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 16
+        FONT_SIZE: 15
         FONT_COLOR: 255, 200, 255
         BACKGROUND_IMAGE: background.png
       GRAPH:
@@ -205,10 +216,10 @@ STATS:
       TEXT:
         SHOW: True
         SHOW_UNIT: True
-        X: 28
+        X: 40
         Y: 167
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 16
+        FONT_SIZE: 15
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
       RADIAL:
@@ -220,8 +231,8 @@ STATS:
     FPS:
       TEXT:
         SHOW: True
-        SHOW_UNIT: True
-        X: 132
+        SHOW_UNIT: False
+        X: 65
         Y: 380
         FONT: generale-mono/GeneraleMonoA.ttf
         FONT_SIZE: 15
@@ -254,7 +265,7 @@ STATS:
     POWER:
       TEXT:
         SHOW: True
-        SHOW_UNIT: False
+        SHOW_UNIT: True
         X: 175
         Y: 215
         FONT: generale-mono/GeneraleMonoA.ttf
@@ -263,13 +274,14 @@ STATS:
         BACKGROUND_IMAGE: background.png
       LINE_GRAPH:
         SHOW: False
+
   MEMORY:
     INTERVAL: 2
     VIRTUAL:
       GRAPH:
         SHOW: True
         X: 40
-        Y: 276
+        Y: 278
         WIDTH: 130
         HEIGHT: 13
         MIN_VALUE: 0
@@ -281,90 +293,78 @@ STATS:
         SHOW: True
         SHOW_UNIT: True
         X: 40
-        Y: 256
+        Y: 258
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 16
+        FONT_SIZE: 14
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
-      FREE:
+      TOTAL:
         SHOW: True
         SHOW_UNIT: True
-        X: 122
-        Y: 256
+        X: 115
+        Y: 258
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 16
+        FONT_SIZE: 14
         FONT_COLOR: 255, 200, 255
         BACKGROUND_IMAGE: background.png
       PERCENT_TEXT:
         SHOW: True
         SHOW_UNIT: True
         X: 175
-        Y: 256
+        Y: 258
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 40
+        FONT_SIZE: 38
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
+      FREE:
+        SHOW: False
+
   NET:
-    INTERVAL: 3
-    WLO:
-      DOWNLOAD:
-        TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
-        LINE_GRAPH:
-          SHOW: False
-      UPLOAD:
-        TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
-        LINE_GRAPH:
-          SHOW: False
-      UPLOADED:
-        TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
-      DOWNLOADED:
-        TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
+    INTERVAL: 2
     ETH:
       DOWNLOAD:
         TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
+          SHOW: True
+          SHOW_UNIT: True
+          X: 135
+          Y: 380
+          FONT: generale-mono/GeneraleMonoA.ttf
+          FONT_SIZE: 12
+          FONT_COLOR: 80, 250, 123
+          BACKGROUND_IMAGE: background.png
         LINE_GRAPH:
           SHOW: False
       UPLOAD:
         TEXT:
           SHOW: False
-          X: 320
-          Y: 500
         LINE_GRAPH:
           SHOW: False
-      UPLOADED:
-        TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
-      DOWNLOADED:
-        TEXT:
-          SHOW: False
-          X: 320
-          Y: 500
+
+  PING:
+    TEXT:
+      SHOW: False
+
+  UPTIME:
+    INTERVAL: 1
+    FORMATTED:
+      TEXT:
+        SHOW: True
+        X: 25
+        Y: 438
+        FONT: generale-mono/GeneraleMonoA.ttf
+        FONT_SIZE: 11
+        FONT_COLOR: 255, 200, 255
+        BACKGROUND_IMAGE: background.png
+
   DATE:
     INTERVAL: 1
     DAY:
       TEXT:
         SHOW: True
-        X: 10
-        Y: 455
+        X: 25
+        Y: 456
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 15
+        FONT_SIZE: 13
         FONT_COLOR: 255, 200, 255
         BACKGROUND_IMAGE: background.png
         WIDTH: 160
@@ -380,15 +380,16 @@ STATS:
         BACKGROUND_IMAGE: background.png
         WIDTH: 100
         ANCHOR: lt
+
   WEATHER:
     INTERVAL: 300
     TEMPERATURE:
       TEXT:
         SHOW: True
-        X: 250
-        Y: 455
+        X: 295
+        Y: 456
         FONT: generale-mono/GeneraleMonoA.ttf
-        FONT_SIZE: 15
+        FONT_SIZE: 14
         FONT_COLOR: 50, 216, 243
         BACKGROUND_IMAGE: background.png
         WIDTH: 60
@@ -405,3 +406,17 @@ STATS:
     UPDATE_TIME:
       TEXT:
         SHOW: false
+
+  CUSTOM:
+    INTERVAL: 2
+    MediaNowPlaying:
+      TEXT:
+        SHOW: True
+        X: 80
+        Y: 418
+        WIDTH: 225
+        HEIGHT: 18
+        FONT: generale-mono/GeneraleMonoA.ttf
+        FONT_SIZE: 12
+        FONT_COLOR: 248, 248, 242
+        BACKGROUND_IMAGE: background.png

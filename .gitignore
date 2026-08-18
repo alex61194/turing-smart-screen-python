@@ -152,4 +152,22 @@ external/LibreHardwareMonitor/LibreHardwareMonitorLib.sys
 # Credentials and secrets
 *_credentials.json
 *.pem
+WEB_TOKEN.txt
+lights_config.json
+ga_service_account.json
+devices.json
+snapshot.json
+
+# Local logs and temp files
+*.log*
+run_log.txt
+cf_*.txt
+*.tar.gz
+*.bak
+*_backup/
+wsl.conf.tmp
+
+# Home Assistant local instance & venvs
+ha_venv/
+homeassistant/
 

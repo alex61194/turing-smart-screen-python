@@ -167,8 +167,8 @@ if __name__ == "__main__":
                     # Some models have troubles displaying back the previous bitmap after being turned off/on
                     display.display_static_images()
                     display.display_static_text()
-            else:
-                # For any other events, the program will stop
+            elif msg in (win32con.WM_QUERYENDSESSION, win32con.WM_ENDSESSION, win32con.WM_CLOSE, win32con.WM_DESTROY):
+                # For closing events, the program will stop
                 logger.info("Program will now exit")
                 clean_stop()
 

@@ -283,29 +283,40 @@ class LcdComm(ABC):
         ttfont = self.open_font(font, font_size)
         d = ImageDraw.Draw(text_image)
 
-        if width == 0 or height == 0:
-            left, top, right, bottom = d.textbbox((x, y), text, font=ttfont, align=align, anchor=anchor)
+        # Compute exact bounding box for text using PIL textbbox
+        t_left, t_top, t_right, t_bottom = d.textbbox((x, y), text, font=ttfont, align=align, anchor=anchor)
 
-            # textbbox may return float values, which is not good for the bitmap operations below.
-            # Let's extend the bounding box to the next whole pixel in all directions
-            left, top = math.floor(left), math.floor(top)
-            right, bottom = math.ceil(right), math.ceil(bottom)
+        if width > 0 and height > 0:
+            a_h = anchor[0] if len(anchor) > 0 else 'l'
+            a_v = anchor[1] if len(anchor) > 1 else 't'
+
+            if a_h == 'm':
+                b_left = x - width / 2.0
+                b_right = x + width / 2.0
+            elif a_h == 'r':
+                b_left = x - width
+                b_right = x
+            else:
+                b_left = x
+                b_right = x + width
+
+            if a_v == 'm':
+                b_top = y - height / 2.0
+                b_bottom = y + height / 2.0
+            elif a_v in ('b', 's'):
+                b_top = y - height
+                b_bottom = y
+            else:
+                b_top = y
+                b_bottom = y + height
+
+            left = math.floor(min(t_left, b_left))
+            top = math.floor(min(t_top, b_top))
+            right = math.ceil(max(t_right, b_right))
+            bottom = math.ceil(max(t_bottom, b_bottom))
         else:
-            left, top, right, bottom = x, y, x + width, y + height
-
-            if anchor.startswith("m"):
-                x = int((right + left) / 2)
-            elif anchor.startswith("r"):
-                x = right
-            else:
-                x = left
-
-            if anchor.endswith("m"):
-                y = int((bottom + top) / 2)
-            elif anchor.endswith("b"):
-                y = bottom
-            else:
-                y = top
+            left, top = math.floor(t_left), math.floor(t_top)
+            right, bottom = math.ceil(t_right), math.ceil(t_bottom)
 
         # Draw text onto the background image with specified color & font
         d.text((x, y), text, font=ttfont, fill=font_color, align=align, anchor=anchor)
@@ -316,7 +327,7 @@ class LcdComm(ABC):
         right = min(right, self.get_width())
         bottom = min(bottom, self.get_height())
 
-        # Crop text bitmap to keep only the text
+        # Crop text bitmap to keep full text slot container
         text_image = text_image.crop(box=(left, top, right, bottom))
 
         self.DisplayPILImage(text_image, left, top)
@@ -363,32 +374,29 @@ class LcdComm(ABC):
         # filled by the wrong fraction. DisplayRadialProgressBar below
         # already does this correctly. See issue #954.
         if width > height:
-            bar_filled_width = ((value - min_value) / (max_value - min_value) * width) - 1
-            if bar_filled_width < 0:
-                bar_filled_width = 0
+            bar_filled_width = ((value - min_value) / (max_value - min_value) * width)
+            bar_filled_height = 0
         else:
-            bar_filled_height = ((value - min_value) / (max_value - min_value) * height) - 1
-            if bar_filled_height < 0:
-                bar_filled_height = 0
+            bar_filled_height = ((value - min_value) / (max_value - min_value) * height)
+            bar_filled_width = 0
+
         draw = ImageDraw.Draw(bar_image)
 
-        # most common setting
-        x1 = 0
-        y1 = 0
-        x2 = width - 1
-        y2 = height - 1
-
-        if width > height:
-            if reverse_direction is True:
-                x1 = width - 1 - bar_filled_width
+        fill_size = bar_filled_width if width > height else bar_filled_height
+        if fill_size > 0:
+            x1, y1 = 0, 0
+            x2, y2 = width - 1, height - 1
+            if width > height:
+                if reverse_direction is True:
+                    x1 = width - bar_filled_width
+                else:
+                    x2 = bar_filled_width - 1
             else:
-                x2 = bar_filled_width
-        else:
-            if reverse_direction is True:
-                y2 = bar_filled_height
-            else:
-                y1 = height - 1 - bar_filled_height
-        draw.rectangle([x1, y1, x2, y2], fill=bar_color, outline=bar_color)
+                if reverse_direction is True:
+                    y2 = bar_filled_height - 1
+                else:
+                    y1 = height - bar_filled_height
+            draw.rectangle([x1, y1, x2, y2], fill=bar_color, outline=bar_color)
 
         if bar_outline:
             # Draw outline

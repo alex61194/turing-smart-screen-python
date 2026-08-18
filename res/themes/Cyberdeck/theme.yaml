@@ -1,4 +1,4 @@
-author: "@hicwic — modified: power + FPS + complete sections"
+author: "@hicwic — modified & enhanced: Cyberdeck HUD v3 (Pixel-Perfect)"
 
 display:
   DISPLAY_SIZE: 3.5"
@@ -13,6 +13,15 @@ static_images:
     WIDTH: 480
     HEIGHT: 320
 
+static_text:
+  MUSIC_LABEL:
+    TEXT: MEDIA
+    X: 180
+    Y: 304
+    FONT: generale-mono/GeneraleMonoA.ttf
+    FONT_SIZE: 10
+    FONT_COLOR: 255, 121, 198
+    BACKGROUND_IMAGE: background.png
 
 STATS:
   CPU:
@@ -114,7 +123,7 @@ STATS:
       INTERVAL: 1
       TEXT:
         SHOW: True
-        SHOW_UNIT: False
+        SHOW_UNIT: True
         X: 34
         Y: 165
         FONT: roboto/Roboto-Bold.ttf
@@ -123,6 +132,7 @@ STATS:
         BACKGROUND_IMAGE: background.png
       LINE_GRAPH:
         SHOW: False
+
   GPU:
     INTERVAL: 1
     PERCENTAGE:
@@ -156,10 +166,10 @@ STATS:
       TEXT:
         SHOW: True
         SHOW_UNIT: True
-        X: 295
+        X: 290
         Y: 46
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
-        FONT_SIZE: 20
+        FONT_SIZE: 15
         FONT_COLOR: 21, 176, 231
         BACKGROUND_IMAGE: background.png
       GRAPH:
@@ -169,10 +179,10 @@ STATS:
     MEMORY_PERCENT:
       GRAPH:
         SHOW: True
-        X: 349
+        X: 362
         Y: 48
-        WIDTH: 102
-        HEIGHT: 9
+        WIDTH: 90
+        HEIGHT: 8
         MIN_VALUE: 0
         MAX_VALUE: 100
         BAR_COLOR: 255, 0, 0
@@ -226,7 +236,7 @@ STATS:
         X: 180
         Y: 220
         WIDTH: 133
-        HEIGHT: 82
+        HEIGHT: 75
         MIN_VALUE: 0
         MAX_VALUE: 144
         HISTORY_SIZE: 100
@@ -277,7 +287,7 @@ STATS:
     POWER:
       TEXT:
         SHOW: True
-        SHOW_UNIT: False
+        SHOW_UNIT: True
         X: 234
         Y: 188
         FONT: roboto/Roboto-Bold.ttf
@@ -286,6 +296,7 @@ STATS:
         BACKGROUND_IMAGE: background.png
       LINE_GRAPH:
         SHOW: False
+
   MEMORY:
     INTERVAL: 2
     VIRTUAL:
@@ -315,13 +326,7 @@ STATS:
         SHOW: False
       LINE_GRAPH:
         SHOW: False
-    SWAP:
-      GRAPH:
-        SHOW: False
-      TEXT:
-        SHOW: False
-      LINE_GRAPH:
-        SHOW: False
+
   NET:
     INTERVAL: 1
     ETH:
@@ -329,7 +334,7 @@ STATS:
         TEXT:
           SHOW: True
           X: 351
-          Y: 293
+          Y: 288
           FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
           FONT_SIZE: 10
           FONT_COLOR: 255, 255, 255
@@ -340,21 +345,39 @@ STATS:
         TEXT:
           SHOW: True
           X: 398
-          Y: 257
+          Y: 252
           FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
           FONT_SIZE: 10
           FONT_COLOR: 255, 255, 255
           BACKGROUND_IMAGE: background.png
         LINE_GRAPH:
           SHOW: False
-    WLO:
-      UPLOAD:
-        TEXT:
-          SHOW: False
-        LINE_GRAPH:
-          SHOW: False
-      DOWNLOAD:
-        TEXT:
-          SHOW: False
-        LINE_GRAPH:
-          SHOW: False
+
+  DATE:
+    INTERVAL: 1
+    HOUR:
+      TEXT:
+        SHOW: True
+        X: 450
+        Y: 22
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 248, 177, 51
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: rt
+        ALIGN: right
+        FORMAT: "HH:mm:ss"
+
+  CUSTOM:
+    INTERVAL: 2
+    MediaNowPlaying:
+      TEXT:
+        SHOW: True
+        X: 230
+        Y: 304
+        WIDTH: 110
+        HEIGHT: 14
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 9
+        FONT_COLOR: 248, 248, 242
+        BACKGROUND_IMAGE: background.png

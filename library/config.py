@@ -20,6 +20,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import copy
 import os
 import queue
 import sys
@@ -47,9 +48,9 @@ def copy_default(default, theme):
     """recursively supply default values into a dict of dicts of dicts ...."""
     for k, v in default.items():
         if k not in theme:
-            theme[k] = v
-        if type(v) == type({}):
-            copy_default(default[k], theme[k])
+            theme[k] = copy.deepcopy(v)
+        elif isinstance(v, dict) and isinstance(theme[k], dict):
+            copy_default(v, theme[k])
 
 
 def load_theme():
@@ -66,7 +67,7 @@ def load_theme():
         except Exception:
             os._exit(1)
 
-    copy_default(THEME_DEFAULT, THEME_DATA)
+    copy_default(copy.deepcopy(THEME_DEFAULT), THEME_DATA)
 
 
 def check_theme_compatible(display_size: str):
