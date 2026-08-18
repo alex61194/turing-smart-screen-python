@@ -1064,6 +1064,19 @@ class Custom:
                                 align=surplus_lbl.get("ALIGN", "left"),
                                 anchor=surplus_lbl.get("ANCHOR", "lt"),
                             )
+                    elif custom_stat == "NetworkPing":
+                        if numeric_value and numeric_value > 0:
+                            if numeric_value < 35:
+                                override_color = (80, 250, 123)   # Verde (<35ms)
+                            elif numeric_value < 70:
+                                override_color = (241, 250, 140)  # Amarillo (<70ms)
+                            else:
+                                override_color = (255, 85, 85)    # Rojo (>=70ms)
+                    elif custom_stat == "MediaNowPlaying":
+                        if numeric_value == 1.0:
+                            override_color = (139, 233, 253)      # Cian neón cuando hay música
+                        else:
+                            override_color = (98, 114, 164)       # Gris tenue cuando no hay música
                     elif custom_stat == "SolarMoney":
                         # Alternar AHORRO/GASTO segun excedente
                         money_lbl = config.THEME_DATA['static_text'].get('MONEY_LABEL', {})
@@ -1196,29 +1209,34 @@ class Ping:
 
     @classmethod
     def stats(cls):
-        theme_data = config.THEME_DATA['STATS']['PING']
+        theme_data = config.THEME_DATA.get('STATS', {}).get('PING', {})
+        if not theme_data:
+            return
 
-        delay = ping(dest_addr=PING_DEST, unit="ms")
-        if delay is None or isinstance(delay, bool):
+        try:
+            delay_val = sensors_custom._PingMonitor.get_instance().get_latency()
+            if delay_val <= 0.0:
+                delay = ping(dest_addr=getattr(config, "PING_DEST", "1.1.1.1"), unit="ms")
+                if delay is not None and not isinstance(delay, bool):
+                    delay_val = float(delay)
+        except Exception:
             delay_val = 0.0
-        else:
-            delay_val = float(delay)
 
+        lg = theme_data.get('LINE_GRAPH', {})
         save_last_value(delay_val, cls.last_values_ping,
-                        theme_data['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
-        # logger.debug(f"Ping delay: {delay_val}ms")
+                        lg.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(lg, dict) else DEFAULT_HISTORY_SIZE)
 
-        display_themed_progress_bar(theme_data['GRAPH'], delay_val)
+        display_themed_progress_bar(theme_data.get('GRAPH', {}), delay_val)
         display_themed_radial_bar(
-            theme_data=theme_data['RADIAL'],
+            theme_data=theme_data.get('RADIAL', {}),
             value=int(delay_val),
             unit="ms",
             min_size=6
         )
         display_themed_value(
-            theme_data=theme_data['TEXT'],
+            theme_data=theme_data.get('TEXT', {}),
             value=int(delay_val),
             unit="ms",
             min_size=6
         )
-        display_themed_line_graph(theme_data['LINE_GRAPH'], cls.last_values_ping)
+        display_themed_line_graph(theme_data.get('LINE_GRAPH', {}), cls.last_values_ping)

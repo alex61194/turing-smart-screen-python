@@ -115,6 +115,8 @@ import asyncio
 import json
 import logging
 import os
+import platform
+import socket
 import threading
 import time
 import requests
@@ -1021,6 +1023,94 @@ class SolarMoney(_FusionSolarBase):
 
 
 # ---------------------------------------------------------------------------
+# Network Ping / Latency Monitor (Real-time gaming latency in ms)
+# ---------------------------------------------------------------------------
+class _PingMonitor:
+    _instance = None
+    _lock = threading.Lock()
+
+    def __init__(self):
+        self._latency = 0.0
+        self._target_host = "1.1.1.1"
+        self._thread = None
+        self._running = False
+
+    @classmethod
+    def get_instance(cls):
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = cls()
+        return cls._instance
+
+    def _loop(self):
+        while self._running:
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.settimeout(1.2)
+                t0 = time.perf_counter()
+                s.connect((self._target_host, 53))
+                lat = (time.perf_counter() - t0) * 1000.0
+                s.close()
+                self._latency = round(lat, 1)
+            except Exception:
+                try:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    s.settimeout(1.2)
+                    t0 = time.perf_counter()
+                    s.connect(("8.8.8.8", 53))
+                    lat = (time.perf_counter() - t0) * 1000.0
+                    s.close()
+                    self._latency = round(lat, 1)
+                except Exception:
+                    self._latency = 0.0
+            time.sleep(1.5)
+
+    def start(self):
+        if not self._running:
+            self._running = True
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+
+    def get_latency(self) -> float:
+        return self._latency
+
+
+class NetworkPing(CustomDataSource):
+    def as_numeric(self) -> float:
+        return _PingMonitor.get_instance().get_latency()
+
+    def as_string(self) -> str:
+        lat = _PingMonitor.get_instance().get_latency()
+        if lat <= 0.0:
+            return "-- ms"
+        return f"{lat:.0f} ms"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class PingQuality(CustomDataSource):
+    def as_numeric(self) -> float:
+        return _PingMonitor.get_instance().get_latency()
+
+    def as_string(self) -> str:
+        lat = _PingMonitor.get_instance().get_latency()
+        if lat <= 0.0:
+            return "DESCONECTADO"
+        elif lat < 30.0:
+            return "EXCELENTE"
+        elif lat < 60.0:
+            return "BUENO"
+        elif lat < 100.0:
+            return "REGULAR"
+        return "ALTO"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+# ---------------------------------------------------------------------------
 # Media & Song Playing Integration (Windows System Media Transport Controls)
 # ---------------------------------------------------------------------------
 class _MediaMonitor:
@@ -1029,6 +1119,9 @@ class _MediaMonitor:
 
     def __init__(self):
         self._cached_media = "Sin reproducción"
+        self._cached_artist = ""
+        self._cached_title = ""
+        self._cached_playing = False
         self._thread = None
         self._running = False
 
@@ -1054,9 +1147,10 @@ class _MediaMonitor:
             try:
                 manager = await MediaManager.request_async()
                 if not manager:
-                    return "Sin reproducción"
+                    return "Sin reproducción", "", "", False
                 sessions = manager.get_sessions() or []
                 target_session = None
+                is_playing = False
                 for s in sessions:
                     try:
                         pb = s.get_playback_info()
@@ -1064,6 +1158,7 @@ class _MediaMonitor:
                             props = await s.try_get_media_properties_async()
                             if props and (props.title or props.artist):
                                 target_session = s
+                                is_playing = True
                                 break
                     except Exception:
                         pass
@@ -1074,6 +1169,8 @@ class _MediaMonitor:
                             props = await curr.try_get_media_properties_async()
                             if props and (props.title or props.artist):
                                 target_session = curr
+                                pb = curr.get_playback_info()
+                                is_playing = (pb.playback_status == Status.PLAYING) if pb else False
                     except Exception:
                         pass
                 if target_session:
@@ -1081,20 +1178,24 @@ class _MediaMonitor:
                     artist = MediaNowPlaying._clean_text(props.artist)
                     title = MediaNowPlaying._clean_text(props.title)
                     if artist and title:
-                        return f"{artist} - {title}"
+                        return f"{artist} - {title}", artist, title, is_playing
                     elif title:
-                        return title
+                        return title, "", title, is_playing
                     elif artist:
-                        return artist
-                return "Sin reproducción"
+                        return artist, artist, "", is_playing
+                return "Sin reproducción", "", "", False
             except Exception:
-                return "Sin reproducción"
+                return "Sin reproducción", "", "", False
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         while self._running:
             try:
-                self._cached_media = loop.run_until_complete(_fetch())
+                full, art, tit, playing = loop.run_until_complete(_fetch())
+                self._cached_media = full
+                self._cached_artist = art
+                self._cached_title = tit
+                self._cached_playing = playing
             except Exception:
                 pass
             time.sleep(1.0)
@@ -1107,6 +1208,15 @@ class _MediaMonitor:
 
     def get_media(self) -> str:
         return self._cached_media
+
+    def get_artist(self) -> str:
+        return self._cached_artist
+
+    def get_title(self) -> str:
+        return self._cached_title
+
+    def is_playing(self) -> bool:
+        return self._cached_playing
 
 
 class MediaNowPlaying(CustomDataSource):
@@ -1125,7 +1235,7 @@ class MediaNowPlaying(CustomDataSource):
             return text.strip()
 
     def as_numeric(self) -> float:
-        pass
+        return 1.0 if _MediaMonitor.get_instance().is_playing() else 0.0
 
     def as_string(self) -> str:
         text = _MediaMonitor.get_instance().get_media()
@@ -1137,7 +1247,43 @@ class MediaNowPlaying(CustomDataSource):
         pass
 
 
+class MediaArtist(CustomDataSource):
+    def as_numeric(self) -> float:
+        return 1.0 if _MediaMonitor.get_instance().is_playing() else 0.0
+
+    def as_string(self) -> str:
+        art = _MediaMonitor.get_instance().get_artist()
+        return art or "Sin artista"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class MediaTitle(CustomDataSource):
+    def as_numeric(self) -> float:
+        return 1.0 if _MediaMonitor.get_instance().is_playing() else 0.0
+
+    def as_string(self) -> str:
+        tit = _MediaMonitor.get_instance().get_title()
+        return tit or "Sin pista"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class MediaStatus(CustomDataSource):
+    def as_numeric(self) -> float:
+        return 1.0 if _MediaMonitor.get_instance().is_playing() else 0.0
+
+    def as_string(self) -> str:
+        return "REPRODUCIENDO" if _MediaMonitor.get_instance().is_playing() else "PAUSADO"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
 # Arrancar monitores al importar para que empiecen a obtener datos cuanto antes.
 _MideaACMonitor.get_instance().start()
 _FusionSolarMonitor.get_instance().start()
+_PingMonitor.get_instance().start()
 _MediaMonitor.get_instance().start()
