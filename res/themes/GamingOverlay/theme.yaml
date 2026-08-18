@@ -26,6 +26,17 @@ static_text:
     FONT_COLOR: 139, 233, 253
     BACKGROUND_IMAGE: background.png
 
+  PING_LABEL:
+    TEXT: "PING"
+    X: 235
+    Y: 12
+    WIDTH: 32
+    HEIGHT: 14
+    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT_SIZE: 9
+    FONT_COLOR: 98, 114, 164
+    BACKGROUND_IMAGE: background.png
+
   GPU_BADGE:
     TEXT: "GPU TELEMETRY"
     X: 14
@@ -568,4 +579,15 @@ STATS:
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 11
         FONT_COLOR: 248, 248, 242
+        BACKGROUND_IMAGE: background.png
+    NetworkPing:
+      TEXT:
+        SHOW: true
+        X: 268
+        Y: 12
+        WIDTH: 45
+        HEIGHT: 14
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 10
+        FONT_COLOR: 80, 250, 123
         BACKGROUND_IMAGE: background.png

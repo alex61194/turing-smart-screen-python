@@ -28,6 +28,17 @@ static_text:
     ANCHOR: lt
     ALIGN: left
 
+  PING_LABEL:
+    TEXT: "PING"
+    X: 178
+    Y: 6
+    WIDTH: 32
+    HEIGHT: 16
+    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT_SIZE: 9
+    FONT_COLOR: 98, 114, 164
+    BACKGROUND_IMAGE: background.png
+
   EXTERIOR_BADGE:
     TEXT: "EXTERIOR"
     X: 14
@@ -605,3 +616,14 @@ STATS:
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
+    NetworkPing:
+      TEXT:
+        SHOW: True
+        X: 212
+        Y: 6
+        WIDTH: 45
+        HEIGHT: 16
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 10
+        FONT_COLOR: 80, 250, 123
+        BACKGROUND_IMAGE: background.png
