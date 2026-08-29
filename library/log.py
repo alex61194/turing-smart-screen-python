@@ -18,21 +18,31 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Configure logging format
 import locale
 import logging
+import os
+import sys
 from logging.handlers import RotatingFileHandler
 
 # use current locale for date/time formatting in logs
-locale.setlocale(locale.LC_ALL, '')
+try:
+    locale.setlocale(locale.LC_ALL, '')
+except Exception:
+    pass
 
-logging.basicConfig(  # format='%(asctime)s [%(levelname)s] %(message)s in %(pathname)s:%(lineno)d',
+_handlers = [
+    RotatingFileHandler("log.log", maxBytes=1000000, backupCount=3, encoding="utf-8"),
+]
+if sys.stdout is not None:
+    _handlers.append(logging.StreamHandler(sys.stdout))
+elif sys.stderr is not None:
+    _handlers.append(logging.StreamHandler(sys.stderr))
+
+logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        RotatingFileHandler("log.log", maxBytes=1000000, backupCount=3),  # Log in textfile max 1MB x 3
-        logging.StreamHandler()  # Log also in console
-    ],
-    datefmt='%x %X')
+    handlers=_handlers,
+    datefmt='%x %X'
+)
 
 logger = logging.getLogger('turing')
 # DEBUG genera ~600 KB/dia de ruido en produccion. Subir a DEBUG solo para diagnostico.

@@ -15,17 +15,32 @@ Credenciales del AC:
 import json
 import logging
 import os
+import secrets
+import sys
+import time
 from pathlib import Path
 from typing import Optional
 
-import secrets
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from msmart.device import AirConditioner
 
-logging.basicConfig(level=logging.INFO)
+BASE_DIR = Path(__file__).resolve().parent
+LOG_DIR = BASE_DIR / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+if sys.stdout is None:
+    sys.stdout = open(LOG_DIR / "ac_web_stdout.log", "a", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(LOG_DIR / "ac_web_stderr.log", "a", encoding="utf-8")
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(asctime)s] [%(levelname)s] %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
 _LOGGER = logging.getLogger("ac_web")
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -70,12 +85,15 @@ async def _discover_midea_ac(known_device_id: int, timeout: int = 5):
 
 
 # --- Authentication ---------------------------------------------------------
-# The token authorizes every API call. MUST be set via env var to start.
+# The token authorizes every API call. Reads env var or WEB_TOKEN.txt.
 AUTH_TOKEN = os.environ.get("AC_WEB_TOKEN")
 if not AUTH_TOKEN:
+    _token_file = BASE_DIR / "WEB_TOKEN.txt"
+    if _token_file.exists():
+        AUTH_TOKEN = _token_file.read_text(encoding="utf-8").strip()
+if not AUTH_TOKEN:
     _LOGGER.error(
-        "AC_WEB_TOKEN no definido. Genera uno con `python -c \"import secrets; print(secrets.token_urlsafe(24))\"` "
-        "y exportalo antes de arrancar. El servidor no iniciará sin token."
+        "AC_WEB_TOKEN no definido ni archivo WEB_TOKEN.txt encontrado."
     )
 
 _security = HTTPBearer(auto_error=False)
@@ -94,10 +112,19 @@ def verify_token(
     return AUTH_TOKEN
 
 
-app = FastAPI(title="AC Midea Control")
+from contextlib import asynccontextmanager
 
 _device = None
 _device_lock = None  # asyncio.Lock se crea en startup (necesita loop)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _device_lock
+    import asyncio
+    _device_lock = asyncio.Lock()
+    yield
+
+app = FastAPI(title="AC Midea Control", lifespan=lifespan)
 
 MODE_NAMES = {
     1: "AUTO", 2: "FRÍO", 3: "SECO",
@@ -109,7 +136,6 @@ FAN_NAMES = {
     20: "SILEN", 40: "BAJO", 60: "MEDIO",
     80: "ALTO", 100: "MÁX", 102: "AUTO",
 }
-
 
 def _load_creds() -> dict:
     """Carga credenciales del AC: primero variables de entorno, luego JSON."""
@@ -134,13 +160,6 @@ def _load_creds() -> dict:
         )
 
 
-@app.on_event("startup")
-async def _startup():
-    global _device_lock
-    import asyncio
-    _device_lock = asyncio.Lock()
-
-
 async def _get_device() -> AirConditioner:
     global _device
     async with _device_lock:
@@ -151,55 +170,43 @@ async def _get_device() -> AirConditioner:
                 device_id=creds["device_id"],
                 port=creds["port"],
             )
-            try:
-                await _device.authenticate(token=creds["token"], key=creds["key"])
-                _device.enable_energy_usage_requests = True
-                try:
-                    await _device.get_capabilities()
-                except Exception as e:
-                    _LOGGER.debug("get_capabilities fallo (no critico): %s", e)
-                _LOGGER.info("AC autenticado")
-            except Exception as e:
-                _LOGGER.error("AC auth fallo: %s. Intentando descubrimiento...", e)
-                new_ip, new_port = await _discover_midea_ac(creds["device_id"])
-                if new_ip:
-                    _LOGGER.info("Reintentando auth con nueva IP %s:%d", new_ip, new_port)
-                    _device = AirConditioner(
-                        ip=new_ip, device_id=creds["device_id"], port=new_port)
-                    await _device.authenticate(token=creds["token"], key=creds["key"])
-                    _device.enable_energy_usage_requests = True
-                    try:
-                        await _device.get_capabilities()
-                    except Exception as e:
-                        _LOGGER.debug("get_capabilities fallo (no critico): %s", e)
-                    _LOGGER.info("AC autenticado tras descubrimiento")
-                else:
-                    raise RuntimeError(f"No se pudo conectar al AC tras descubrimiento: {e}")
+            await _device.authenticate(token=creds["token"], key=creds["key"])
+            _device.enable_energy_usage_requests = True
+            _LOGGER.info("AC autenticado exitosamente")
         return _device
 
 
-async def _refresh():
-    global _device
+_last_refresh_time = 0.0
+_cached_status = None
+_CACHE_TTL = 1.0
+
+
+async def _refresh(force: bool = False):
+    global _device, _last_refresh_time, _cached_status
     dev = await _get_device()
+    now = time.time()
+    if not force and _cached_status and (now - _last_refresh_time) < _CACHE_TTL:
+        return dev
     async with _device_lock:
         try:
             await dev.refresh()
+            _last_refresh_time = time.time()
+            _cached_status = _status_dict(dev)
         except Exception as e:
-            _LOGGER.warning("AC refresh fallo (%s). Reconectando en la proxima peticion...", e)
-            _device = None
-            raise
+            _LOGGER.warning("AC refresh error: %s", e)
     return dev
 
 
 async def _apply():
-    global _device
+    global _device, _last_refresh_time, _cached_status
     dev = await _get_device()
     async with _device_lock:
         try:
             await dev.apply()
+            _last_refresh_time = time.time()
+            _cached_status = _status_dict(dev)
         except Exception as e:
-            _LOGGER.warning("AC apply fallo (%s). Reconectando en la proxima peticion...", e)
-            _device = None
+            _LOGGER.warning("AC apply error: %s", e)
             raise
 
 
@@ -221,6 +228,8 @@ def _status_dict(dev):
         "total_energy": dev.get_total_energy_usage(),
         "current_energy": dev.get_current_energy_usage(),
         "real_time_power": dev.get_real_time_power_usage(),
+        "self_clean": bool(getattr(dev, "self_clean_active", False)),
+        "filter_alert": bool(getattr(dev, "filter_alert", False)),
     }
 
 
@@ -245,22 +254,65 @@ async def api_power(on: bool = Query(...)):
         dev = await _get_device()
         dev.power_state = on
         await _apply()
-        await dev.refresh()
         return {"status": _status_dict(dev)}
     except Exception as e:
         return {"error": str(e)}
 
 
+MODE_MAP = {
+    "AUTO": AirConditioner.OperationalMode.AUTO,
+    "FRÍO": AirConditioner.OperationalMode.COOL,
+    "FRIO": AirConditioner.OperationalMode.COOL,
+    "COOL": AirConditioner.OperationalMode.COOL,
+    "1": AirConditioner.OperationalMode.AUTO,
+    "2": AirConditioner.OperationalMode.COOL,
+    "CALOR": AirConditioner.OperationalMode.HEAT,
+    "HEAT": AirConditioner.OperationalMode.HEAT,
+    "4": AirConditioner.OperationalMode.HEAT,
+    "SECO": AirConditioner.OperationalMode.DRY,
+    "DRY": AirConditioner.OperationalMode.DRY,
+    "DESHUMIDIFICAR": AirConditioner.OperationalMode.DRY,
+    "3": AirConditioner.OperationalMode.DRY,
+    "VENT": AirConditioner.OperationalMode.FAN_ONLY,
+    "VENTILADOR": AirConditioner.OperationalMode.FAN_ONLY,
+    "FAN": AirConditioner.OperationalMode.FAN_ONLY,
+    "FAN_ONLY": AirConditioner.OperationalMode.FAN_ONLY,
+    "5": AirConditioner.OperationalMode.FAN_ONLY,
+}
+
+FAN_MAP = {
+    "AUTO": AirConditioner.FanSpeed.AUTO,
+    "102": AirConditioner.FanSpeed.AUTO,
+    "SILENCIOSO": AirConditioner.FanSpeed.SILENT,
+    "SILENT": AirConditioner.FanSpeed.SILENT,
+    "SILEN": AirConditioner.FanSpeed.SILENT,
+    "MUTE": AirConditioner.FanSpeed.SILENT,
+    "20": AirConditioner.FanSpeed.SILENT,
+    "BAJO": AirConditioner.FanSpeed.LOW,
+    "LOW": AirConditioner.FanSpeed.LOW,
+    "40": AirConditioner.FanSpeed.LOW,
+    "MEDIO": AirConditioner.FanSpeed.MEDIUM,
+    "MED": AirConditioner.FanSpeed.MEDIUM,
+    "MEDIUM": AirConditioner.FanSpeed.MEDIUM,
+    "60": AirConditioner.FanSpeed.MEDIUM,
+    "ALTO": AirConditioner.FanSpeed.HIGH,
+    "HIGH": AirConditioner.FanSpeed.HIGH,
+    "80": AirConditioner.FanSpeed.HIGH,
+    "MAX": AirConditioner.FanSpeed.MAX,
+    "MAXIMO": AirConditioner.FanSpeed.MAX,
+    "100": AirConditioner.FanSpeed.MAX,
+}
+
+
 @app.post("/api/mode", dependencies=[Depends(verify_token)])
 async def api_mode(mode: str = Query(...)):
     try:
-        code = MODE_VALUES.get(mode.upper())
-        if code is None:
+        target_mode = MODE_MAP.get(str(mode).upper().strip())
+        if target_mode is None:
             return {"error": f"Modo invalido: {mode}"}
         dev = await _get_device()
-        dev.operational_mode = AirConditioner.OperationalMode(code)
+        dev.operational_mode = target_mode
         await _apply()
-        await dev.refresh()
         return {"status": _status_dict(dev)}
     except Exception as e:
         return {"error": str(e)}
@@ -269,41 +321,132 @@ async def api_mode(mode: str = Query(...)):
 @app.post("/api/temp", dependencies=[Depends(verify_token)])
 async def api_temp(temp: float = Query(...)):
     try:
-        if temp < 16 or temp > 30:
-            return {"error": "Temperatura fuera de rango (16-30)"}
+        if temp < 0 or temp > 50:
+            return {"error": "Temperatura fuera de rango (0-50)"}
         dev = await _get_device()
         dev.target_temperature = temp
         await _apply()
-        await dev.refresh()
         return {"status": _status_dict(dev)}
     except Exception as e:
         return {"error": str(e)}
 
 
 @app.post("/api/fan", dependencies=[Depends(verify_token)])
-async def api_fan(speed: int = Query(...)):
+async def api_fan(speed: str = Query(...)):
     try:
-        valid = [20, 40, 60, 80, 100, 102]
-        if speed not in valid:
+        target_speed = FAN_MAP.get(str(speed).upper().strip())
+        if target_speed is None:
             return {"error": f"Velocidad invalida: {speed}"}
         dev = await _get_device()
-        dev.fan_speed = speed
+        dev.fan_speed = target_speed
         await _apply()
-        await dev.refresh()
+        return {"status": _status_dict(dev)}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/api/eco", dependencies=[Depends(verify_token)])
+async def api_eco(enable: bool = Query(True)):
+    try:
+        dev = await _get_device()
+        dev.eco = enable
+        await _apply()
+        return {"status": _status_dict(dev)}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/api/turbo", dependencies=[Depends(verify_token)])
+async def api_turbo(enable: bool = Query(True)):
+    try:
+        dev = await _get_device()
+        dev.turbo = enable
+        await _apply()
+        return {"status": _status_dict(dev)}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/api/clean", dependencies=[Depends(verify_token)])
+async def api_clean():
+    try:
+        dev = await _get_device()
+        await dev.start_self_clean()
+        await _apply()
+        return {"status": _status_dict(dev), "message": "Modo autolimpieza i-Clean iniciado exitosamente"}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+SWING_MAP = {
+    "OFF": AirConditioner.SwingMode.OFF,
+    "FIJO": AirConditioner.SwingMode.OFF,
+    "NONE": AirConditioner.SwingMode.OFF,
+    "0": AirConditioner.SwingMode.OFF,
+    "VERTICAL": AirConditioner.SwingMode.VERTICAL,
+    "VERT": AirConditioner.SwingMode.VERTICAL,
+    "1": AirConditioner.SwingMode.VERTICAL,
+    "HORIZONTAL": AirConditioner.SwingMode.HORIZONTAL,
+    "HORIZ": AirConditioner.SwingMode.HORIZONTAL,
+    "2": AirConditioner.SwingMode.HORIZONTAL,
+    "BOTH": AirConditioner.SwingMode.BOTH,
+    "AMBAS": AirConditioner.SwingMode.BOTH,
+    "3D": AirConditioner.SwingMode.BOTH,
+    "3": AirConditioner.SwingMode.BOTH,
+}
+
+
+@app.post("/api/swing", dependencies=[Depends(verify_token)])
+async def api_swing(mode: str = Query(...)):
+    try:
+        target_swing = SWING_MAP.get(str(mode).upper().strip())
+        if target_swing is None:
+            return {"error": f"Modo de oscilación inválido: {mode}"}
+        dev = await _get_device()
+        dev.swing_mode = target_swing
+        await _apply()
+        return {"status": _status_dict(dev)}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/api/display", dependencies=[Depends(verify_token)])
+async def api_display(enable: Optional[bool] = Query(None)):
+    try:
+        dev = await _get_device()
+        if enable is None:
+            dev.display_on = not dev.display_on
+        else:
+            dev.display_on = enable
+        await _apply()
+        return {"status": _status_dict(dev)}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/api/toggle", dependencies=[Depends(verify_token)])
+async def api_toggle():
+    try:
+        dev = await _get_device()
+        dev.power_state = not dev.power_state
+        await _apply()
         return {"status": _status_dict(dev)}
     except Exception as e:
         return {"error": str(e)}
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     if not AUTH_TOKEN:
         raise SystemExit(
-            "AC_WEB_TOKEN no definido. Genera uno con:\n"
-            '  python -c "import secrets; print(secrets.token_urlsafe(24))"\n'
-            "y exportalo antes de arrancar."
+            "AC_WEB_TOKEN no definido ni WEB_TOKEN.txt encontrado."
         )
     host = os.environ.get("AC_WEB_HOST", "127.0.0.1")
     port = int(os.environ.get("AC_WEB_PORT", "8080"))
-    print("=== AC Midea Web Control ===")
-    print(f"Escuchando en http://{host}:{port} (requiere token Bearer)")
-    uvicorn.run(app, host=host, port=port)
+    _LOGGER.info("=== AC Midea Web Control ===")
+    _LOGGER.info("Escuchando en http://%s:%d (requiere token Bearer)", host, port)
+    uvicorn.run(app, host=host, port=port, log_config=None)

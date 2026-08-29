@@ -10,7 +10,9 @@ echo Iniciando servicios Turing...
 :: Bridge solar (Modbus -> HTTP :65000)
 start "Solar Bridge" /MIN "%PY%" solar_bridge.py
 timeout /t 3 /nobreak >nul
-:: AC web (FastAPI :8080) — ya deberia estar en el inicio
+:: AC web (FastAPI :8080)
+start "AC Web" /MIN "%PY%" ac_web.py
+timeout /t 2 /nobreak >nul
 :: Dashboard web (:65001)
 start "Dashboard" /MIN "%PY%" dashboard.py
 timeout /t 2 /nobreak >nul
