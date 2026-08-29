@@ -4351,13 +4351,18 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         <div class="dial-content">
           <div class="dial-temp"><span id="ac-target-temp">24</span><span class="dial-temp-unit">°C</span></div>
           <div class="dial-temp-sub">Objetivo</div>
+          <div style="font-size: 0.60rem; color: var(--cyan); margin-top: 3px; font-family: 'JetBrains Mono', monospace; font-weight: 700; letter-spacing: 0.4px;">MÍN: 16°C · MÁX: 30°C</div>
         </div>
       </div>
 
       <div class="temp-controls-hud">
         <div class="temp-btn-row">
-          <button class="btn-circle" onclick="changeAcTemp(-1)" title="Bajar temperatura">−</button>
-          <button class="btn-circle" onclick="changeAcTemp(+1)" title="Subir temperatura">+</button>
+          <button class="btn-circle" onclick="changeAcTemp(-1)" title="Bajar temperatura (Límite Mínimo: 16°C)">−</button>
+          <div style="display:flex; flex-direction:column; align-items:center; gap:1px;">
+            <span style="font-size:0.58rem; color:var(--text-dim); font-weight:700; text-transform:uppercase;">Rango AC</span>
+            <span style="font-size:0.72rem; color:var(--cyan); font-family:'JetBrains Mono',monospace; font-weight:800;">16°C – 30°C</span>
+          </div>
+          <button class="btn-circle" onclick="changeAcTemp(+1)" title="Subir temperatura (Límite Máximo: 30°C)">+</button>
         </div>
         <div class="env-sensor-grid">
           <div class="env-sensor-tile">
