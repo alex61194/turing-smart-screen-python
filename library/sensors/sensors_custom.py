@@ -23,12 +23,15 @@
 # See CustomDataExample theme for the theme implementation part
 
 import math
+import os
 import platform
 import time
 from abc import ABC, abstractmethod
 from typing import List
 from urllib.parse import parse_qs, urlparse
 from library.log import logger
+from library import config
+
 
 
 # Custom data classes must be implemented in this file, inherit the CustomDataSource and implement its 2 methods
@@ -156,12 +159,14 @@ def _load_midea_creds() -> dict:
 class _MideaACMonitor:
     _instance = None
     _lock = threading.Lock()
+    _CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "logs", "midea_cache.json")
 
     def __init__(self):
         self._loop = None
         self._thread = None
         self._running = False
 
+        self._session = requests.Session()
         self._cache = {
             "power_state": False,
             "indoor_temperature": None,
@@ -175,6 +180,7 @@ class _MideaACMonitor:
             "total_energy": None,
             "current_energy": None,
             "real_time_power": None,
+            "filter_alert": False,
             # Potencia instantanea calculada a partir del contador acumulado.
             # Muchos splits Midea no exponen real_time_power por LAN, asi que
             # derivamos los W midiendo cuánto sube total_energy entre lecturas.
@@ -183,13 +189,34 @@ class _MideaACMonitor:
         self._cache_lock = threading.Lock()
         self._ready = threading.Event()
         # Ring buffer de potencia instantanea por tick.
-        # Cada vez que el contador salta, calculamos W = delta_kWh * 3.6e6 / delta_s
-        # y guardamos en un buffer de las ultimas N lecturas para suavizar.
         self._tick_powers = deque(maxlen=3)
         self._last_total = None
         self._last_tick_ts = None
         self._power_w = 0.0
         self._zero_since = None  # timestamp: desde cuando el AC lleva en 0 W
+        self._auth_token = ""
+        self._load_disk_cache()
+
+    def _load_disk_cache(self):
+        try:
+            if os.path.exists(self._CACHE_FILE):
+                with open(self._CACHE_FILE, "r", encoding="utf-8") as f:
+                    saved = json.load(f)
+                    if isinstance(saved, dict) and "target_temperature" in saved:
+                        with self._cache_lock:
+                            self._cache.update(saved)
+                        self._ready.set()
+        except Exception as e:
+            _AC_LOGGER.debug("Could not load midea disk cache: %s", e)
+
+    def _save_disk_cache(self):
+        try:
+            os.makedirs(os.path.dirname(self._CACHE_FILE), exist_ok=True)
+            with open(self._CACHE_FILE, "w", encoding="utf-8") as f:
+                with self._cache_lock:
+                    json.dump(self._cache, f)
+        except Exception as e:
+            _AC_LOGGER.debug("Could not save midea disk cache: %s", e)
 
     @classmethod
     def get_instance(cls):
@@ -218,6 +245,7 @@ class _MideaACMonitor:
             _AC_LOGGER.info("AC real_time_power raw: %s (total_energy=%s, current_energy=%s)",
                             rt_power, total, device.get_current_energy_usage())
             self._cache["real_time_power"] = rt_power
+            self._cache["filter_alert"] = bool(getattr(device, "filter_alert", False))
 
             # --- Potencia derivada (W) por tick con buffer suavizador ---
             # El contador avanza en saltos de 0.01 kWh. En cada salto
@@ -307,79 +335,71 @@ class _MideaACMonitor:
         with self._cache_lock:
             return self._cache.get(key)
 
-    async def _refresh_loop(self):
+    def _get_auth_token(self) -> str:
         auth_token = os.environ.get("AC_WEB_TOKEN", "")
         if not auth_token:
-            token_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "WEB_TOKEN.txt")
-            if os.path.exists(token_file):
-                try:
-                    with open(token_file, "r", encoding="utf-8") as f:
-                        auth_token = f.read().strip()
-                except Exception:
-                    pass
+            for cand in [
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "WEB_TOKEN.txt"),
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "WEB_TOKEN.txt"),
+                os.path.join(os.getcwd(), "WEB_TOKEN.txt"),
+                "WEB_TOKEN.txt",
+            ]:
+                if os.path.exists(cand):
+                    try:
+                        with open(cand, "r", encoding="utf-8") as f:
+                            tok = f.read().strip()
+                            if tok:
+                                auth_token = tok
+                                break
+                    except Exception:
+                        pass
+        return auth_token
 
-        headers = {"Authorization": f"Bearer {auth_token}"} if auth_token else {}
+    async def _refresh_loop(self):
+        self._auth_token = self._get_auth_token()
 
         while self._running:
-            # 1. Try master dashboard telemetry
-            try:
-                r_dash = requests.get("http://127.0.0.1:65001/api/data", timeout=2.0)
-                if r_dash.status_code == 200:
-                    d_json = r_dash.json()
-                    st = d_json.get("ac", {})
-                    wea = d_json.get("weather", {})
-                    if st or wea:
-                        with self._cache_lock:
-                            power_on = st.get("power", False)
-                            self._cache["power_state"] = power_on
-                            self._cache["indoor_temperature"] = st.get("indoor_temp") or wea.get("indoor_temp", 24)
-                            self._cache["outdoor_temperature"] = st.get("outdoor_temp") or wea.get("temp", 34)
-                            self._cache["target_temperature"] = st.get("target_temp", 24)
-                            self._cache["operational_mode"] = st.get("mode", "FRÍO")
-                            self._cache["fan_speed"] = st.get("fan_speed", "AUTO")
-                            self._cache["eco"] = st.get("eco", False)
-                            self._cache["turbo"] = st.get("turbo", False)
-                            self._cache["error_code"] = st.get("error", 0)
-                            self._cache["total_energy"] = st.get("total_energy", 1.8)
-                            self._cache["current_energy"] = st.get("current_energy", 0.4)
-                            self._cache["real_time_power"] = st.get("real_time_power")
-                            self._cache["derived_power_w"] = 480.0 if power_on else 0.0
-                            self._power_w = 480.0 if power_on else 0.0
-                        self._ready.set()
-                        await asyncio.sleep(3.0)
-                        continue
-            except Exception:
-                pass
+            if not self._auth_token:
+                self._auth_token = self._get_auth_token()
 
-            # 2. Direct AC Web API fallback
+            headers = {"Authorization": f"Bearer {self._auth_token}"} if self._auth_token else {}
+
+            # Direct AC Web API (port 8080) with robust 6.0s timeout
             try:
-                resp = requests.get("http://127.0.0.1:8080/api/status", headers=headers, timeout=2.5)
+                resp = self._session.get("http://127.0.0.1:8080/api/status", headers=headers, timeout=6.0)
                 if resp.status_code == 200:
                     data = resp.json()
                     st = data.get("status", {})
                     if st:
                         with self._cache_lock:
-                            power_on = st.get("power", False)
+                            power_on = bool(st.get("power", False))
                             self._cache["power_state"] = power_on
                             self._cache["indoor_temperature"] = st.get("indoor_temp")
                             self._cache["outdoor_temperature"] = st.get("outdoor_temp")
                             self._cache["target_temperature"] = st.get("target_temp")
-                            self._cache["operational_mode"] = st.get("mode")
+                            raw_mode = st.get("mode")
+                            if raw_mode:
+                                self._cache["operational_mode"] = str(raw_mode).upper().replace("Í", "I").replace("Á", "A")
                             self._cache["fan_speed"] = st.get("fan_speed")
-                            self._cache["eco"] = st.get("eco", False)
-                            self._cache["turbo"] = st.get("turbo", False)
+                            self._cache["eco"] = bool(st.get("eco", False))
+                            self._cache["turbo"] = bool(st.get("turbo", False))
                             self._cache["error_code"] = st.get("error", 0)
                             self._cache["total_energy"] = st.get("total_energy")
                             self._cache["current_energy"] = st.get("current_energy")
                             self._cache["real_time_power"] = st.get("real_time_power")
+                            self._cache["filter_alert"] = bool(st.get("filter_alert", False))
                             self._cache["derived_power_w"] = 480.0 if power_on else 0.0
                             self._power_w = 480.0 if power_on else 0.0
                         self._ready.set()
+                        self._save_disk_cache()
+                elif resp.status_code == 401:
+                    _AC_LOGGER.warning("Midea AC returned 401 Unauthorized, re-fetching auth token...")
+                    self._auth_token = self._get_auth_token()
             except Exception as e:
                 _AC_LOGGER.debug("Midea AC poll via ac_web: %s", e)
                 self._ready.set()
 
-            await asyncio.sleep(3.5)
+            await asyncio.sleep(3.0)
     def _run_loop(self):
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
@@ -523,6 +543,30 @@ class MideaACTurbo(_MideaACBase):
         return "TURBO" if self._monitor.get("turbo") else "\u3000"
 
 
+class MideaACFilterAlert(_MideaACBase):
+    """Alerta de limpieza de filtros del aire acondicionado Midea."""
+
+    def as_numeric(self) -> float:
+        return 1.0 if self._monitor.get("filter_alert") else 0.0
+
+    def as_string(self) -> str:
+        if self._monitor.get("filter_alert"):
+            return "LIMPIAR!"
+        return "OK"
+
+
+class MideaACFilterStatus(_MideaACBase):
+    """Estado de texto completo de los filtros del aire acondicionado Midea."""
+
+    def as_numeric(self) -> float:
+        return 1.0 if self._monitor.get("filter_alert") else 0.0
+
+    def as_string(self) -> str:
+        if self._monitor.get("filter_alert"):
+            return "LIMPIAR FILTRO"
+        return "FILTROS OK"
+
+
 class MideaACTotalEnergy(_MideaACBase):
     def as_numeric(self) -> float:
         return self._monitor.get("total_energy") or 0.0
@@ -543,6 +587,10 @@ class MideaACCurrentEnergy(_MideaACBase):
         if val is None:
             return "-- kWh"
         return f"{val:.1f} kWh"
+
+
+# Alias para compatibilidad con temas que usan MideaACTodayEnergy
+MideaACTodayEnergy = MideaACTotalEnergy
 
 
 class MideaACRealTimePower(_MideaACBase):
@@ -615,6 +663,7 @@ class _FusionSolarMonitor:
         self._cache_lock = threading.Lock()
         self._ready = threading.Event()
         self._station_dn = None
+        self._session = requests.Session()
         self._load_disk_cache()
 
     def _load_disk_cache(self):
@@ -623,6 +672,16 @@ class _FusionSolarMonitor:
                 with open(self._CACHE_FILE, "r", encoding="utf-8") as f:
                     saved = json.load(f)
                     if isinstance(saved, dict) and saved.get("generation_w") is not None:
+                        # Stale / Nighttime check
+                        hour = time.localtime().tm_hour
+                        cache_ts = saved.get("_ts", 0)
+                        is_night = (hour < 7 or hour >= 21)
+                        is_stale = (time.time() - cache_ts > 900) if cache_ts else True
+                        
+                        if is_night or is_stale:
+                            saved["generation_w"] = 0.0
+                            saved["surplus_w"] = 0.0
+                            
                         with self._cache_lock:
                             self._cache.update(saved)
                         self._ready.set()
@@ -681,42 +740,15 @@ class _FusionSolarMonitor:
         self._save_disk_cache()
 
     def _run(self):
-        creds = _load_fusion_creds()
-        username = creds.get("username", "") if creds else ""
-        password = creds.get("password", "") if creds else ""
-
-        _AC_LOGGER.info("Starting FusionSolar persistent monitor...")
+        _AC_LOGGER.info("Starting FusionSolar standalone bridge monitor...")
 
         while self._running:
-            # 1. Telemetry bridge: If dashboard is serving on port 65001, consume it
+            # 1. Local Modbus solar bridge on port 65000
             try:
-                r_dash = requests.get("http://127.0.0.1:65001/api/data", timeout=1.0)
-                if r_dash.status_code == 200:
-                    d_json = r_dash.json()
-                    solar = d_json.get("solar", {})
-                    if solar and (solar.get("pv_w") or 0) > 0:
-                        with self._cache_lock:
-                            pv_w = float(solar.get("pv_w") or 0)
-                            house_w = float(solar.get("house_w") or 0)
-                            surplus_w = float(solar.get("surplus_w") or (pv_w - house_w))
-                            self._cache["generation_w"] = pv_w
-                            self._cache["consumption_w"] = house_w
-                            self._cache["surplus_w"] = surplus_w
-                            self._cache["generation_today_kwh"] = float(solar.get("daily_kwh") or 0)
-                            self._cache["generation_total_kwh"] = float(solar.get("total_kwh") or 0)
-                        self._ready.set()
-                        self._save_disk_cache()
-                        time.sleep(2)
-                        continue
-            except Exception:
-                pass
-
-            # 2. Local Modbus solar bridge on port 65000 if available
-            try:
-                r_sb = requests.get("http://127.0.0.1:65000", timeout=1.0)
+                r_sb = self._session.get("http://127.0.0.1:65000", timeout=4.0)
                 if r_sb.status_code == 200:
                     d_sb = r_sb.json()
-                    if d_sb.get("state") == "ok" and (d_sb.get("pv_w") or 0) > 0:
+                    if d_sb.get("state") in ("ok", "retrying") and "pv_w" in d_sb:
                         with self._cache_lock:
                             self._cache["generation_w"] = float(d_sb.get("pv_w") or 0)
                             self._cache["consumption_w"] = float(d_sb.get("house_w") or 0)
@@ -725,141 +757,20 @@ class _FusionSolarMonitor:
                             self._cache["generation_total_kwh"] = float(d_sb.get("total_kwh") or 0)
                         self._ready.set()
                         self._save_disk_cache()
-                        time.sleep(5)
+                        time.sleep(3)
                         continue
-            except Exception:
-                pass
+            except Exception as sb_err:
+                _AC_LOGGER.debug("Solar bridge poll notice: %s", sb_err)
 
-            # 3. Master Playwright Cloud Scraper
-            if not username or not password:
-                time.sleep(5)
-                continue
-
-            browser = None
-            pw = None
-            try:
-                from playwright.sync_api import sync_playwright
-                pw = sync_playwright().start()
-                browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-blink-features=AutomationControlled"])
-                context = browser.new_context(
-                    viewport={"width": 1280, "height": 800}, 
-                    locale="es-ES",
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                )
-                page = context.new_page()
-
-                def _block_heavy_resources(route):
-                    if route.request.resource_type in ["image", "media", "font"]:
-                        route.abort()
-                    else:
-                        route.continue_()
-
-                page.route("**/*", _block_heavy_resources)
-                station_dn = self._station_dn
-
-                def _capture_dn(response):
-                    nonlocal station_dn
-                    if 'station-real-kpi' in response.url and station_dn is None:
-                        from urllib.parse import urlparse, parse_qs
-                        parsed = urlparse(response.url)
-                        params = parse_qs(parsed.query)
-                        dn = params.get('stationDn', [None])[0]
-                        if dn:
-                            station_dn = dn
-                            _AC_LOGGER.info("FusionSolar station DN: %s", station_dn)
-
-                page.on("response", _capture_dn)
-                page.goto("https://eu5.fusionsolar.huawei.com", timeout=45000)
-                page.wait_for_load_state("networkidle", timeout=20000)
-
-                inputs = page.locator("input.right_name_textfield").all()
-                if len(inputs) < 2:
-                    raise Exception("No se encontraron los campos de Login en el portal")
-                inputs[0].fill(username)
-                inputs[1].fill(password)
-                page.wait_for_timeout(1000)
-                page.locator("div.loginBtn:has-text('Iniciar sesión')").first.click()
-                page.wait_for_timeout(5000)
-                page.wait_for_load_state("networkidle", timeout=25000)
-
-                if "login" in page.url.lower():
-                    _AC_LOGGER.error("FusionSolar login fallido en credenciales")
-                    self._ready.set()
-                    break
-
-                _AC_LOGGER.info("FusionSolar login exitoso (Playwright), obteniendo estación...")
-                page.wait_for_timeout(3000)
-
-                if not station_dn:
-                    try:
-                        sl = page.evaluate("""
-                            async () => {
-                                const r = await fetch(
-                                    '/rest/pvms/web/station/v1/station/station-list',
-                                    { credentials: 'include' }
-                                );
-                                return await r.json();
-                            }
-                        """)
-                        if sl and sl.get("data") and sl["data"].get("list"):
-                            station_dn = sl["data"]["list"][0]["dn"]
-                            _AC_LOGGER.info("FusionSolar station DN (list): %s", station_dn)
-                    except Exception as e:
-                        _AC_LOGGER.warning("station-list API falló: %s", e)
-
-                self._station_dn = station_dn
-                self._ready.set()
-
-                while self._running:
-                    if not station_dn:
-                        break
-
-                    resp = page.evaluate("""
-                        async (dn) => {
-                            const r = await fetch(
-                                '/rest/pvms/web/station/v1/overview/station-real-kpi?stationDn='
-                                + encodeURIComponent(dn) + '&_=' + Date.now(),
-                                { credentials: 'include' }
-                            );
-                            return await r.json();
-                        }
-                    """, station_dn)
-
-                    if resp and resp.get("success") and resp.get("data"):
-                        self._update_cache_from_kpi(resp["data"])
-                    else:
-                        break
-
-                    try:
-                        eflow = page.evaluate("""
-                            async (dn) => {
-                                const r = await fetch(
-                                    '/rest/pvms/web/station/v3/overview/energy-flow?stationDn='
-                                    + encodeURIComponent(dn) + '&featureId=aifc&_=' + Date.now(),
-                                    { credentials: 'include' }
-                                );
-                                return await r.json();
-                            }
-                        """, station_dn)
-                        if eflow and eflow.get("success") and eflow.get("data"):
-                            self._update_cache_from_eflow(eflow["data"])
-                    except Exception:
-                        pass
-
-                    time.sleep(20)
-
-            except Exception as e:
-                _AC_LOGGER.error("Error en monitor FusionSolar: %s", e)
-                if not self._ready.is_set():
-                    self._ready.set()
-            finally:
-                try:
-                    if browser: browser.close()
-                    if pw: pw.stop()
-                except Exception:
-                    pass
-
-            time.sleep(10)
+            # 2. Fallback to reading disk cache if bridge is temporarily offline
+            self._load_disk_cache()
+            hour = time.localtime().tm_hour
+            if hour < 7 or hour >= 21:
+                with self._cache_lock:
+                    self._cache["generation_w"] = 0.0
+                    self._cache["surplus_w"] = 0.0
+            self._ready.set()
+            time.sleep(3)
 
         _AC_LOGGER.info("FusionSolar monitor stopped")
 
@@ -898,11 +809,11 @@ class _FusionSolarBase(CustomDataSource):
 
 class SolarGeneration(_FusionSolarBase):
     def as_numeric(self) -> float:
-        return self._monitor.get("generation_w")
+        return float(self._monitor.get("generation_w") or 0.0)
 
     def as_string(self) -> str:
         w = self._monitor.get("generation_w")
-        if not self._monitor.ready:
+        if not self._monitor.ready or w is None:
             return "-- W"
         if w <= 0:
             return "0 W"
@@ -914,33 +825,33 @@ class SolarGeneration(_FusionSolarBase):
 
 class SolarGenerationToday(_FusionSolarBase):
     def as_numeric(self) -> float:
-        return self._monitor.get("generation_today_kwh")
+        return float(self._monitor.get("generation_today_kwh") or 0.0)
 
     def as_string(self) -> str:
         kwh = self._monitor.get("generation_today_kwh")
-        if not self._monitor.ready:
+        if not self._monitor.ready or kwh is None:
             return "-- kWh"
-        return f"{kwh:.1f} kWh"
+        return f"{float(kwh):.1f} kWh"
 
 
 class HousePowerConsumption(_FusionSolarBase):
     def as_numeric(self) -> float:
-        return self._monitor.get("consumption_today_kwh")
+        return float(self._monitor.get("consumption_today_kwh") or 0.0)
 
     def as_string(self) -> str:
         kwh = self._monitor.get("consumption_today_kwh")
-        if not self._monitor.ready:
+        if not self._monitor.ready or kwh is None:
             return "-- kWh"
-        return f"{kwh:.1f} kWh"
+        return f"{float(kwh):.1f} kWh"
 
 
 class SolarConsumption(_FusionSolarBase):
     def as_numeric(self) -> float:
-        return self._monitor.get("consumption_w")
+        return float(self._monitor.get("consumption_w") or 0.0)
 
     def as_string(self) -> str:
         w = self._monitor.get("consumption_w")
-        if not self._monitor.ready:
+        if not self._monitor.ready or w is None:
             return "-- W"
         if w <= 0:
             return "0 W"
@@ -1021,26 +932,29 @@ class _PingMonitor:
 
     def _loop(self):
         while self._running:
-            try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(1.2)
-                t0 = time.perf_counter()
-                s.connect((self._target_host, 53))
-                lat = (time.perf_counter() - t0) * 1000.0
-                s.close()
-                self._latency = round(lat, 1)
-            except Exception:
+            success = False
+            for target in (self._target_host, "8.8.8.8"):
+                s = None
                 try:
                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                     s.settimeout(1.2)
                     t0 = time.perf_counter()
-                    s.connect(("8.8.8.8", 53))
+                    s.connect((target, 53))
                     lat = (time.perf_counter() - t0) * 1000.0
-                    s.close()
                     self._latency = round(lat, 1)
+                    success = True
+                    break
                 except Exception:
-                    self._latency = 0.0
-            time.sleep(1.5)
+                    pass
+                finally:
+                    if s is not None:
+                        try:
+                            s.close()
+                        except Exception:
+                            pass
+            if not success:
+                self._latency = 0.0
+            time.sleep(4.0)
 
     def start(self):
         if not self._running:
@@ -1098,6 +1012,12 @@ class _MediaMonitor:
         self._cached_artist = ""
         self._cached_title = ""
         self._cached_playing = False
+        self._cached_progress_str = ""
+        self._cached_progress_pct = 0.0
+        self._cached_thumb_path = ""
+        self._cached_pos_sec = 0.0
+        self._cached_end_sec = 0.0
+        self._cached_timestamp = 0.0
         self._thread = None
         self._running = False
 
@@ -1107,6 +1027,9 @@ class _MediaMonitor:
             with cls._lock:
                 if cls._instance is None:
                     cls._instance = cls()
+                    cls._instance.start()
+        elif not cls._instance._running:
+            cls._instance.start()
         return cls._instance
 
     def _loop_func(self):
@@ -1123,7 +1046,7 @@ class _MediaMonitor:
             try:
                 manager = await MediaManager.request_async()
                 if not manager:
-                    return "Sin reproducción", "", "", False
+                    return "Sin reproducción", "", "", False, "", 0.0, ""
                 sessions = manager.get_sessions() or []
                 target_session = None
                 is_playing = False
@@ -1149,32 +1072,106 @@ class _MediaMonitor:
                                 is_playing = (pb.playback_status == Status.PLAYING) if pb else False
                     except Exception:
                         pass
+                if not target_session and sessions:
+                    for s in sessions:
+                        try:
+                            props = await s.try_get_media_properties_async()
+                            if props and (props.title or props.artist):
+                                target_session = s
+                                pb = s.get_playback_info()
+                                is_playing = (pb.playback_status == Status.PLAYING) if pb else False
+                                break
+                        except Exception:
+                            pass
+
+                prog_str = ""
+                prog_pct = 0.0
+                thumb_path = ""
+                pos_sec = 0.0
+                end_sec = 0.0
                 if target_session:
+                    try:
+                        tl = target_session.get_timeline_properties()
+                        if tl and tl.position and tl.end_time:
+                            p_sec = tl.position.total_seconds()
+                            e_sec = tl.end_time.total_seconds()
+                            if e_sec > 0:
+                                if is_playing and tl.last_updated_time:
+                                    from datetime import datetime, timezone
+                                    elapsed = (datetime.now(timezone.utc) - tl.last_updated_time).total_seconds()
+                                    p_sec = min(e_sec, max(0.0, p_sec + max(0.0, elapsed)))
+                                pos_sec = p_sec
+                                end_sec = e_sec
+                                p_m, p_s = divmod(int(p_sec), 60)
+                                e_m, e_s = divmod(int(e_sec), 60)
+                                prog_str = f"{p_m:02d}:{p_s:02d} / {e_m:02d}:{e_s:02d}"
+                                prog_pct = min(100.0, max(0.0, (p_sec / e_sec) * 100.0))
+                    except Exception:
+                        pass
+
                     props = await target_session.try_get_media_properties_async()
+                    if props and props.thumbnail:
+                        try:
+                            stream = await props.thumbnail.open_read_async()
+                            if stream and stream.size > 0:
+                                from winsdk.windows.storage.streams import Buffer, InputStreamOptions
+                                buf = Buffer(stream.size)
+                                await stream.read_async(buf, stream.size, InputStreamOptions.NONE)
+                                import winsdk.windows.security.cryptography as crypto
+                                data = bytes(crypto.CryptographicBuffer.copy_to_byte_array(buf))
+                                if data:
+                                    base_dir = getattr(config, 'MAIN_DIRECTORY', '.')
+                                    cache_dir = os.path.join(base_dir, "res", "cache")
+                                    os.makedirs(cache_dir, exist_ok=True)
+                                    thumb_file = os.path.join(cache_dir, "album_art.png")
+                                    from io import BytesIO
+                                    from PIL import Image, ImageDraw
+                                    img = Image.open(BytesIO(data)).convert("RGBA")
+                                    img = img.resize((108, 108), Image.Resampling.LANCZOS)
+                                    mask = Image.new("L", (108, 108), 0)
+                                    draw = ImageDraw.Draw(mask)
+                                    draw.rounded_rectangle([0, 0, 107, 107], radius=12, fill=255)
+                                    img.putalpha(mask)
+                                    img.save(thumb_file, "PNG")
+                                    thumb_path = thumb_file
+                        except Exception as thumb_err:
+                            logger.error(f"Thumbnail error: {thumb_err}")
+
                     artist = MediaNowPlaying._clean_text(props.artist)
                     title = MediaNowPlaying._clean_text(props.title)
+                    icon = "▶ " if is_playing else "⏸ "
                     if artist and title:
-                        return f"{artist} - {title}", artist, title, is_playing
+                        return f"{icon}{artist} - {title}", artist, title, is_playing, prog_str, prog_pct, thumb_path, pos_sec, end_sec
                     elif title:
-                        return title, "", title, is_playing
+                        return f"{icon}{title}", "", title, is_playing, prog_str, prog_pct, thumb_path, pos_sec, end_sec
                     elif artist:
-                        return artist, artist, "", is_playing
-                return "Sin reproducción", "", "", False
-            except Exception:
-                return "Sin reproducción", "", "", False
+                        return f"{icon}{artist}", artist, "", is_playing, prog_str, prog_pct, thumb_path, pos_sec, end_sec
+                return "Sin reproducción", "", "", False, "", 0.0, "", 0.0, 0.0
+            except Exception as fetch_err:
+                logger.debug(f"Media fetch error: {fetch_err}")
+                return "Sin reproducción", "", "", False, "", 0.0, "", 0.0, 0.0
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         while self._running:
             try:
-                full, art, tit, playing = loop.run_until_complete(_fetch())
+                full, art, tit, playing, p_str, p_pct, t_path, p_sec, e_sec = loop.run_until_complete(_fetch())
                 self._cached_media = full
                 self._cached_artist = art
                 self._cached_title = tit
                 self._cached_playing = playing
-            except Exception:
-                pass
-            time.sleep(1.0)
+                self._cached_progress_str = p_str
+                self._cached_progress_pct = p_pct
+                self._cached_pos_sec = p_sec
+                self._cached_end_sec = e_sec
+                self._cached_timestamp = time.monotonic()
+                if t_path:
+                    self._cached_thumb_path = t_path
+                elif not playing and not full.startswith("▶") and not full.startswith("⏸"):
+                    self._cached_thumb_path = ""
+            except Exception as loop_err:
+                logger.debug(f"Media loop error: {loop_err}")
+            time.sleep(0.5)
 
     def start(self):
         if not self._running:
@@ -1193,6 +1190,28 @@ class _MediaMonitor:
 
     def is_playing(self) -> bool:
         return self._cached_playing
+
+    def get_progress_str(self) -> str:
+        if self._cached_playing and self._cached_end_sec > 0:
+            elapsed = time.monotonic() - self._cached_timestamp
+            curr = min(self._cached_end_sec, max(0.0, self._cached_pos_sec + elapsed))
+            p_m, p_s = divmod(int(curr), 60)
+            e_m, e_s = divmod(int(self._cached_end_sec), 60)
+            return f"{p_m:02d}:{p_s:02d} / {e_m:02d}:{e_s:02d}"
+        return self._cached_progress_str
+
+    def get_progress_pct(self) -> float:
+        if self._cached_playing and self._cached_end_sec > 0:
+            elapsed = time.monotonic() - self._cached_timestamp
+            curr = min(self._cached_end_sec, max(0.0, self._cached_pos_sec + elapsed))
+            return min(100.0, max(0.0, (curr / self._cached_end_sec) * 100.0))
+        return self._cached_progress_pct
+
+    def get_thumb_path(self) -> str:
+        if self._cached_thumb_path and os.path.exists(self._cached_thumb_path):
+            sig = f"{self._cached_artist}_{self._cached_title}".replace(" ", "_")
+            return f"{self._cached_thumb_path}?t={sig}"
+        return ""
 
 
 class MediaNowPlaying(CustomDataSource):
@@ -1223,13 +1242,41 @@ class MediaNowPlaying(CustomDataSource):
         pass
 
 
+class MediaProgress(CustomDataSource):
+    def as_numeric(self) -> float:
+        return _MediaMonitor.get_instance().get_progress_pct()
+
+    def as_string(self) -> str:
+        s = _MediaMonitor.get_instance().get_progress_str()
+        return s if s else " "
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class MediaProgressPercent(CustomDataSource):
+    def as_numeric(self) -> float:
+        return _MediaMonitor.get_instance().get_progress_pct()
+
+    def as_string(self) -> str:
+        pct = _MediaMonitor.get_instance().get_progress_pct()
+        return f"{int(pct)}%" if pct > 0 else " "
+
+    def last_values(self) -> List[float]:
+        pass
+
+
 class MediaArtist(CustomDataSource):
     def as_numeric(self) -> float:
         return 1.0 if _MediaMonitor.get_instance().is_playing() else 0.0
 
     def as_string(self) -> str:
         art = _MediaMonitor.get_instance().get_artist()
-        return art or "Sin artista"
+        if not art:
+            return " "
+        if len(art) > 30:
+            return art[:27] + "..."
+        return art
 
     def last_values(self) -> List[float]:
         pass
@@ -1241,7 +1288,11 @@ class MediaTitle(CustomDataSource):
 
     def as_string(self) -> str:
         tit = _MediaMonitor.get_instance().get_title()
-        return tit or "Sin pista"
+        if not tit:
+            return "Sin reproducción activa"
+        if len(tit) > 38:
+            return tit[:35] + "..."
+        return tit
 
     def last_values(self) -> List[float]:
         pass
@@ -1258,8 +1309,785 @@ class MediaStatus(CustomDataSource):
         pass
 
 
+class MediaAlbumArt(CustomDataSource):
+    def as_numeric(self) -> float:
+        p = _MediaMonitor.get_instance().get_thumb_path()
+        real_p = p.split('?')[0] if p else ''
+        return 1.0 if (real_p and os.path.exists(real_p)) else 0.0
+
+    def as_string(self) -> str:
+        return _MediaMonitor.get_instance().get_thumb_path()
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Gaming Telemetry Sensors (Frametime, CPU Power, GPU Power, RTSS FPS)
+# ---------------------------------------------------------------------------
+class RTSS_FPS(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            return float(rtss.read_fps())
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import library.rtss_osd as rtss
+            fps = rtss.read_fps()
+            if fps > 0:
+                return f"{int(fps)}"
+        except Exception:
+            pass
+        return "0"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class FrametimeMs(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            return rtss.read_frametime_ms()
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import library.rtss_osd as rtss
+            ms = rtss.read_frametime_ms()
+            if ms > 0:
+                return f"{ms:.1f} ms"
+        except Exception:
+            pass
+        return "--.- ms"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class CpuPowerWatts(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            from library.sensors import sensors
+            p = sensors.Cpu.power()
+            if p and not math.isnan(p):
+                return p
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            from library.sensors import sensors
+            p = sensors.Cpu.power()
+            if p and not math.isnan(p):
+                return f"{p:.0f} W"
+        except Exception:
+            pass
+        return "-- W"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+def _get_active_hw_sensors():
+    try:
+        import library.config as cfg
+        mode = getattr(cfg, 'HW_SENSORS', 'MAHM')
+        if not mode and hasattr(cfg, 'CONFIG_DATA'):
+            mode = cfg.CONFIG_DATA.get('config', {}).get('HW_SENSORS', 'MAHM')
+        if mode in ('MAHM', 'AUTO'):
+            import library.sensors.sensors_mahm as s
+            return s
+        elif mode == 'LHM':
+            import library.sensors.sensors_librehardwaremonitor as s
+            return s
+        elif mode == 'PYTHON':
+            import library.sensors.sensors_python as s
+            return s
+    except Exception:
+        pass
+    return None
+
+
+_nvml_handle = None
+_nvml_init_attempted = False
+
+def _get_nvml_device():
+    global _nvml_handle, _nvml_init_attempted
+    if not _nvml_init_attempted:
+        _nvml_init_attempted = True
+        try:
+            import pynvml
+            pynvml.nvmlInit()
+            _nvml_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+        except Exception:
+            _nvml_handle = None
+    return _nvml_handle
+
+
+class ActiveGameTitle(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            return float(rtss.read_fps())
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import library.rtss_osd as rtss
+            title = rtss.read_active_process_name()
+            if len(title) > 28:
+                return title[:26] + ".."
+            return title
+        except Exception:
+            return "DESKTOP - IDLE"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class HardwareBottleneck(CustomDataSource):
+    def _compute(self):
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                gpu_load = s.Gpu.load()
+                cpu_load = s.Cpu.stats()[0] if hasattr(s.Cpu, 'stats') else s.Cpu.percentage()
+            else:
+                import psutil
+                cpu_load = psutil.cpu_percent()
+                gpu_load = 0.0
+            if gpu_load is None or math.isnan(gpu_load):
+                gpu_load = 0.0
+            if cpu_load is None or math.isnan(cpu_load):
+                cpu_load = 0.0
+
+            if gpu_load >= 90:
+                return 1.0, "GPU BOUND"
+            elif gpu_load < 80 and cpu_load >= 70:
+                return 3.0, "CPU BOUND"
+            else:
+                return 2.0, "BALANCED"
+        except Exception:
+            return 2.0, "BALANCED"
+
+    def as_numeric(self) -> float:
+        val, _ = self._compute()
+        return val
+
+    def as_string(self) -> str:
+        _, text = self._compute()
+        return text
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GamingFrametimeGraph(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            return rtss.read_frametime_ms()
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import library.rtss_osd as rtss
+            ms = rtss.read_frametime_ms()
+            if ms > 0:
+                return f"{ms:.1f} ms"
+        except Exception:
+            pass
+        return "--.- ms"
+
+    def last_values(self) -> List[float]:
+        try:
+            import library.rtss_osd as rtss
+            return rtss.read_frametime_history(40)
+        except Exception:
+            return [0.0] * 40
+
+
+class CpuWatts(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                p = s.Cpu.power()
+                if p and not math.isnan(p):
+                    return float(p)
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                p = s.Cpu.power()
+                if p and not math.isnan(p) and p > 0:
+                    return f"{p:.0f} W"
+        except Exception:
+            pass
+        return "-- W"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GpuWatts(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                p = s.Gpu.power()
+                if p and not math.isnan(p):
+                    return float(p)
+        except Exception:
+            pass
+        try:
+            h = _get_nvml_device()
+            if h is not None:
+                import pynvml
+                return float(pynvml.nvmlDeviceGetPowerUsage(h) / 1000.0)
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            p = self.as_numeric()
+            if p > 0:
+                return f"{p:.0f} W"
+        except Exception:
+            pass
+        return "-- W"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GpuVramSummary(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                _, used_pct, _, _, _ = s.Gpu.stats()
+                if used_pct is not None and not math.isnan(used_pct):
+                    return float(used_pct)
+        except Exception:
+            pass
+        try:
+            h = _get_nvml_device()
+            if h is not None:
+                import pynvml
+                mem = pynvml.nvmlDeviceGetMemoryInfo(h)
+                return float(mem.used / mem.total * 100.0)
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                _, _, used_mb, total_mb, _ = s.Gpu.stats()
+                if total_mb and total_mb > 0 and not math.isnan(used_mb):
+                    used_gb = used_mb / 1024.0
+                    total_gb = total_mb / 1024.0
+                    return f"{used_gb:.1f}/{total_gb:.0f} GB"
+        except Exception:
+            pass
+        try:
+            h = _get_nvml_device()
+            if h is not None:
+                import pynvml
+                mem = pynvml.nvmlDeviceGetMemoryInfo(h)
+                used_gb = mem.used / (1024.0 ** 3)
+                total_gb = mem.total / (1024.0 ** 3)
+                return f"{used_gb:.1f}/{total_gb:.0f} GB"
+        except Exception:
+            pass
+        return "--.-/-- GB"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GpuClockMhz(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                sources, _ = s._read_sources()
+                clk = s._find_gpu(sources, s._GPU_CORE_CLOCK)
+                if clk and not math.isnan(clk) and clk > 0:
+                    return float(clk)
+        except Exception:
+            pass
+        try:
+            h = _get_nvml_device()
+            if h is not None:
+                import pynvml
+                return float(pynvml.nvmlDeviceGetClockInfo(h, pynvml.NVML_CLOCK_GRAPHICS))
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            clk = self.as_numeric()
+            if clk > 0:
+                return f"{int(clk)} MHz"
+        except Exception:
+            pass
+        return "-- MHz"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GpuFanSpeed(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                sources, _ = s._read_sources()
+                fan = s._find_gpu(sources, s._GPU_FAN)
+                if fan is not None and not math.isnan(fan):
+                    return float(fan)
+        except Exception:
+            pass
+        try:
+            h = _get_nvml_device()
+            if h is not None:
+                import pynvml
+                return float(pynvml.nvmlDeviceGetFanSpeed(h))
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            val = self.as_numeric()
+            return f"{int(val)}%"
+        except Exception:
+            pass
+        return "--%"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GpuMemClockMhz(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                sources, _ = s._read_sources()
+                clk = s._find_gpu(sources, s._GPU_MEM_CLOCK)
+                if clk and not math.isnan(clk) and clk > 0:
+                    return float(clk)
+        except Exception:
+            pass
+        try:
+            h = _get_nvml_device()
+            if h is not None:
+                import pynvml
+                return float(pynvml.nvmlDeviceGetClockInfo(h, pynvml.NVML_CLOCK_MEM))
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            clk = self.as_numeric()
+            if clk > 0:
+                return f"{int(clk)} MHz"
+        except Exception:
+            pass
+        return "-- MHz"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class CpuClockGhz(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                freq = s.Cpu.frequency()
+                if freq and not math.isnan(freq) and freq > 0:
+                    return float(freq / 1000.0)
+            import psutil
+            f = psutil.cpu_freq()
+            if f and f.current:
+                return float(f.current / 1000.0)
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        try:
+            val = self.as_numeric()
+            if val > 0:
+                return f"{val:.2f} GHz"
+        except Exception:
+            pass
+        return "--.-- GHz"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class CpuTopCoreUsage(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            s = _get_active_hw_sensors()
+            if s:
+                sources, _ = s._read_sources()
+                cpu_loads = [entry['data'] for name, entry in sources.items() if name.startswith('cpu') and name.endswith('usage') and name != 'cpu usage']
+                if cpu_loads:
+                    return float(max(cpu_loads))
+            import psutil
+            loads = psutil.cpu_percent(percpu=True)
+            if loads:
+                return float(max(loads))
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        val = self.as_numeric()
+        return f"{int(val)}%" if val > 0 else "--%"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class CpuProcessCount(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import psutil
+            return float(len(psutil.pids()))
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import psutil
+            return f"{len(psutil.pids())} proc"
+        except Exception:
+            return "-- proc"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class CpuThreads(CustomDataSource):
+    _last_check = 0.0
+    _cached_threads = 0
+
+    @classmethod
+    def _get_live_thread_count(cls) -> int:
+        now = time.time()
+        if now - cls._last_check < 1.0 and cls._cached_threads > 0:
+            return cls._cached_threads
+        cls._last_check = now
+        try:
+            import ctypes
+            from ctypes import wintypes
+            ntdll = ctypes.WinDLL('ntdll.dll')
+            buf_size = 1024 * 1024
+            buf = ctypes.create_string_buffer(buf_size)
+            ret_len = wintypes.ULONG()
+            if ntdll.NtQuerySystemInformation(5, buf, buf_size, ctypes.byref(ret_len)) == 0:
+                offset = 0
+                total_threads = 0
+                while True:
+                    total_threads += ctypes.c_ulong.from_buffer(buf, offset + 4).value
+                    next_offset = ctypes.c_ulong.from_buffer(buf, offset).value
+                    if next_offset == 0:
+                        break
+                    offset += next_offset
+                if total_threads > 0:
+                    cls._cached_threads = total_threads
+                    return total_threads
+        except Exception:
+            pass
+        try:
+            import psutil
+            c = psutil.cpu_count(logical=True) or 0
+            cls._cached_threads = c
+            return c
+        except Exception:
+            return cls._cached_threads or 0
+
+    def as_numeric(self) -> float:
+        return float(self._get_live_thread_count())
+
+    def as_string(self) -> str:
+        count = self._get_live_thread_count()
+        if count > 0:
+            return f"{count}"
+        return "--"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class RamSummary(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import psutil
+            return float(psutil.virtual_memory().percent)
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import psutil
+            vm = psutil.virtual_memory()
+            used_gb = vm.used / (1024.0 ** 3)
+            total_gb = vm.total / (1024.0 ** 3)
+            return f"{used_gb:.1f}/{total_gb:.1f} GB ({int(vm.percent)}%)"
+        except Exception:
+            pass
+        return "--.-/--.- GB"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class DiskSummary(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import shutil
+            total, used, free = shutil.disk_usage("C:\\")
+            return (used / total) * 100.0 if total > 0 else 0.0
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import shutil
+            total, used, free = shutil.disk_usage("C:\\")
+            if total > 0:
+                free_gb = free / (1024.0 ** 3)
+                total_gb = total / (1024.0 ** 3)
+                return f"{free_gb:.0f}/{total_gb:.0f} GB"
+        except Exception:
+            pass
+        return "---/--- GB"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class RamSummaryShort(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import psutil
+            return float(psutil.virtual_memory().percent)
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import psutil
+            vm = psutil.virtual_memory()
+            used_gb = (vm.total - vm.available) / (1024.0 ** 3)
+            total_gb = vm.total / (1024.0 ** 3)
+            return f"{used_gb:.1f}/{total_gb:.0f} GB"
+        except Exception:
+            pass
+        return "--.-/-- GB"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class FpsOnePercentLow(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            return rtss.read_1percent_low()
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import library.rtss_osd as rtss
+            low = rtss.read_1percent_low()
+            if low > 0:
+                return f"{low:.0f} FPS"
+        except Exception:
+            pass
+        return "-- FPS"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class FpsAvg(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            if rtss._fps_history:
+                return float(sum(rtss._fps_history) / len(rtss._fps_history))
+            fps = rtss.read_fps()
+            return float(fps)
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        val = self.as_numeric()
+        return f"{int(val)} FPS" if val > 0 else "-- FPS"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class FpsStability(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            low = rtss.read_1percent_low()
+            fps = rtss.read_fps()
+            if fps > 0 and low > 0:
+                return min(100.0, (low / fps) * 100.0)
+        except Exception:
+            pass
+        return 0.0
+
+    def as_string(self) -> str:
+        val = self.as_numeric()
+        return f"{int(val)}%" if val > 0 else "--%"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class _NetSpeedMonitor:
+    _instance = None
+    _lock = threading.Lock()
+
+    def __init__(self):
+        self._dl_str = "-- KB/s"
+        self._ul_str = "-- KB/s"
+        self._dl_rate = 0.0
+        self._ul_rate = 0.0
+        self._running = False
+        self._thread = None
+
+    @classmethod
+    def get_instance(cls):
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = cls()
+        return cls._instance
+
+    @staticmethod
+    def _format(bytes_sec: float) -> str:
+        if bytes_sec < 1024:
+            return f"{bytes_sec:.0f} B/s"
+        elif bytes_sec < 1024 * 1024:
+            return f"{bytes_sec / 1024.0:.1f} KB/s"
+        elif bytes_sec < 1024 * 1024 * 1024:
+            return f"{bytes_sec / (1024.0 ** 2):.1f} MB/s"
+        else:
+            return f"{bytes_sec / (1024.0 ** 3):.2f} GB/s"
+
+    def _loop(self):
+        import psutil
+        last_io = psutil.net_io_counters()
+        last_t = time.monotonic()
+        while self._running:
+            time.sleep(1.0)
+            now = time.monotonic()
+            curr_io = psutil.net_io_counters()
+            dt = max(0.1, now - last_t)
+            self._dl_rate = max(0.0, (curr_io.bytes_recv - last_io.bytes_recv) / dt)
+            self._ul_rate = max(0.0, (curr_io.bytes_sent - last_io.bytes_sent) / dt)
+            self._dl_str = self._format(self._dl_rate)
+            self._ul_str = self._format(self._ul_rate)
+            last_io = curr_io
+            last_t = now
+
+    def start(self):
+        if not self._running:
+            self._running = True
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+
+    def get_download(self) -> str:
+        return self._dl_str
+
+    def get_upload(self) -> str:
+        return self._ul_str
+
+
+class NetDownloadSpeed(CustomDataSource):
+    def as_numeric(self) -> float:
+        return _NetSpeedMonitor.get_instance()._dl_rate
+
+    def as_string(self) -> str:
+        return _NetSpeedMonitor.get_instance().get_download()
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class NetUploadSpeed(CustomDataSource):
+    def as_numeric(self) -> float:
+        return _NetSpeedMonitor.get_instance()._ul_rate
+
+    def as_string(self) -> str:
+        return _NetSpeedMonitor.get_instance().get_upload()
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class SystemUptimeShort(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            from uptime import uptime
+            return float(uptime())
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            from uptime import uptime
+            up = int(uptime())
+            d = up // 86400
+            h = (up % 86400) // 3600
+            m = (up % 3600) // 60
+            if d > 0:
+                return f"{d}d {h:02d}h {m:02d}m"
+            else:
+                return f"{h}h {m:02d}m"
+        except Exception:
+            return "--h --m"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
 # Arrancar monitores al importar para que empiecen a obtener datos cuanto antes.
 _MideaACMonitor.get_instance().start()
 _FusionSolarMonitor.get_instance().start()
 _PingMonitor.get_instance().start()
 _MediaMonitor.get_instance().start()
+_NetSpeedMonitor.get_instance().start()
+

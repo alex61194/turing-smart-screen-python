@@ -22,10 +22,30 @@ from typing import Any, Dict, Optional
 _LOGGER = logging.getLogger("LG_TV")
 _LOGGER.setLevel(logging.INFO)
 
-LG_IP = "192.168.1.41"
+LG_IP = "192.168.1.42"
 LG_MAC = "f8:b9:5a:8a:60:d2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 KEY_FILE = os.path.join(BASE_DIR, "lg_tv_key.json")
+
+def discover_lg_ip() -> str:
+    """Dynamically scans ARP table for LG TV MAC to handle DHCP changes automatically."""
+    global LG_IP
+    try:
+        import subprocess
+        res = subprocess.run(["arp", "-a"], capture_output=True, text=True, timeout=2.0)
+        clean_mac = LG_MAC.lower().replace(":", "-")
+        for line in res.stdout.splitlines():
+            if clean_mac in line.lower() or "f8-b9-5a-8a-60-d2" in line.lower():
+                parts = line.split()
+                if len(parts) >= 2 and parts[0].startswith("192.168.1."):
+                    discovered_ip = parts[0]
+                    if discovered_ip != LG_IP:
+                        LG_IP = discovered_ip
+                        _LOGGER.info("LG TV dynamically discovered at IP %s", LG_IP)
+                    return LG_IP
+    except Exception:
+        pass
+    return LG_IP
 
 MANIFEST = {
     "manifestVersion": 1,
@@ -156,7 +176,7 @@ async def _send_button_via_pointer(button_name: str):
             }
         }
         
-        async with websockets.connect(f"wss://{LG_IP}:3001", ssl=ssl_ctx, ping_interval=None, open_timeout=2.0) as ws:
+        async with websockets.connect(f"wss://{discover_lg_ip()}:3001", ssl=ssl_ctx, ping_interval=None, open_timeout=2.0) as ws:
             await ws.send(json.dumps(reg_payload))
             await ws.recv()
             
@@ -189,7 +209,7 @@ async def _send_ssap_command(uri: str, payload: dict = None) -> dict:
             }
         }
         
-        async with websockets.connect(f"wss://{LG_IP}:3001", ssl=ssl_ctx, ping_interval=None, open_timeout=2.0) as ws:
+        async with websockets.connect(f"wss://{discover_lg_ip()}:3001", ssl=ssl_ctx, ping_interval=None, open_timeout=2.0) as ws:
             await ws.send(json.dumps(reg_payload))
             await ws.recv()
             

@@ -42,16 +42,33 @@ try:
     from pathlib import Path
     from PIL import Image
 
+    from library.log import logger
+
     if platform.system() == 'Windows':
         import win32api
         import win32con
         import win32gui
+        import win32event
+        import winerror
 
-    from library.log import logger
+        # Single-instance application guard to prevent duplicate tray icons / COM port conflicts
+        _instance_mutex = win32event.CreateMutex(None, False, "Global\\TuringSmartScreen_SingleInstance_Mutex")
+        if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+            logger.warning("Another instance of Turing Smart Screen is already running. Exiting cleanly.")
+            sys.exit(0)
     import library.scheduler as scheduler
     from library.display import display
     import library.rtss_osd as rtss
     import library.config as config
+    import traceback
+    import threading
+
+    def _global_exception_handler(exctype, value, tb):
+        logger.critical("UNCAUGHT EXCEPTION:\n" + "".join(traceback.format_exception(exctype, value, tb)))
+
+    sys.excepthook = _global_exception_handler
+    if hasattr(threading, 'excepthook'):
+        threading.excepthook = lambda args: logger.critical(f"UNCAUGHT THREAD EXCEPTION in {args.thread.name}:\n" + "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
 
 except Exception as e:
     print("""Import error: %s
@@ -72,6 +89,13 @@ except Exception:
 MAIN_DIRECTORY = Path(__file__).resolve().parent
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        _main_mutex = kernel32.CreateMutexW(None, False, "Global\\TuringMain_SingleInstance_Mutex")
+        if ctypes.get_last_error() in (183, 5):  # ERROR_ALREADY_EXISTS or ACCESS_DENIED
+            logger.warning("Another instance of Turing main.py is already running. Exiting.")
+            sys.exit(0)
 
     # Apply system locale to this program
     locale.setlocale(locale.LC_ALL, '')
@@ -79,35 +103,40 @@ if __name__ == "__main__":
     logger.debug("Using Python %s" % sys.version)
 
 
-    def wait_for_empty_queue(timeout: int = 5):
-        # Waiting for all pending request to be sent to display
-        logger.info("Waiting for all pending request to be sent to display (%ds max)..." % timeout)
+    def wait_for_empty_queue(timeout: float = 1.5):
+        # Waiting for pending requests to be sent to display
+        logger.info("Waiting for pending requests to be sent to display (%.1fs max)..." % timeout)
 
-        wait_time = 0
+        wait_time = 0.0
         while not scheduler.is_queue_empty() and wait_time < timeout:
-            time.sleep(0.1)
-            wait_time = wait_time + 0.1
+            time.sleep(0.05)
+            wait_time = wait_time + 0.05
 
         logger.debug("(Waited %.1fs)" % wait_time)
 
     def clean_stop(tray_icon=None):
-        # Turn screen and LEDs off before stopping
-        display.turn_off()
+        # Turn screen and LEDs off before stopping immediately
+        try:
+            display.turn_off(bypass_queue=True)
+            time.sleep(0.08)
+            display.lcd.closeSerial()
+        except Exception as e:
+            logger.debug(f"clean_stop display turn-off exception: {e}")
 
-        # Do not stop the program now in case data transmission was in progress
-        # Instead, ask the scheduler to empty the action queue before stopping
+        # Signal scheduler to empty action queue
         scheduler.STOPPING = True
 
-        # Waiting for all pending request to be sent to display
-        wait_for_empty_queue(5)
+        # Waiting for pending requests to finish
+        wait_for_empty_queue(1.0)
 
         # Remove tray icon just before exit
         if tray_icon:
-            tray_icon.visible = False
+            try:
+                tray_icon.visible = False
+            except Exception:
+                pass
 
-        # We force the exit to avoid waiting for other scheduled tasks: they may have a long delay!
-        # bare except is intentional here: we need to catch SystemExit itself raised by sys.exit(0)
-        # and force a process-level termination regardless.
+        # Force exit
         try:
             sys.exit(0)
         except BaseException:
@@ -146,31 +175,73 @@ if __name__ == "__main__":
 
     if platform.system() == "Windows":
         def on_win32_ctrl_event(event):
-            """Handle Windows console control events (like Ctrl-C)."""
-            if event in (win32con.CTRL_C_EVENT, win32con.CTRL_BREAK_EVENT, win32con.CTRL_CLOSE_EVENT):
-                logger.debug("Caught Windows control event %s, exiting" % event)
+            """Handle Windows console control events (like Ctrl-C, shutdown, logoff)."""
+            ctrl_events = (
+                win32con.CTRL_C_EVENT,
+                win32con.CTRL_BREAK_EVENT,
+                win32con.CTRL_CLOSE_EVENT,
+                getattr(win32con, "CTRL_LOGOFF_EVENT", 5),
+                getattr(win32con, "CTRL_SHUTDOWN_EVENT", 6),
+            )
+            if event in ctrl_events:
+                logger.info(f"Caught Windows control event {event}, turning off display and exiting")
+                try:
+                    display.turn_off(bypass_queue=True)
+                    time.sleep(0.08)
+                    display.lcd.closeSerial()
+                except Exception:
+                    pass
                 clean_stop()
+                return 1
             return 0
 
 
         def on_win32_wm_event(hWnd, msg, wParam, lParam):
-            """Handle Windows window message events (like ENDSESSION, CLOSE, DESTROY)."""
-            logger.debug("Caught Windows window message event %s" % msg)
+            """Handle Windows window message events (like ENDSESSION, CLOSE, DESTROY, POWERBROADCAST)."""
+            logger.debug("Caught Windows window message event %s (wParam=%s)" % (msg, wParam))
             if msg == win32con.WM_POWERBROADCAST:
                 # WM_POWERBROADCAST is used to detect computer going to/resuming from sleep
                 if wParam == win32con.PBT_APMSUSPEND:
-                    logger.info("Computer is going to sleep, display will turn off")
-                    display.turn_off()
-                elif wParam == win32con.PBT_APMRESUMEAUTOMATIC:
-                    logger.info("Computer is resuming from sleep, display will turn on")
-                    display.turn_on()
-                    # Some models have troubles displaying back the previous bitmap after being turned off/on
-                    display.display_static_images()
-                    display.display_static_text()
-            elif msg in (win32con.WM_QUERYENDSESSION, win32con.WM_ENDSESSION, win32con.WM_CLOSE, win32con.WM_DESTROY):
-                # For closing events, the program will stop
-                logger.info("Program will now exit")
+                    logger.info("Computer is going to sleep: turning off display and closing COM port")
+                    try:
+                        display.turn_off(bypass_queue=True)
+                        time.sleep(0.08)
+                    except Exception as e:
+                        logger.warning(f"Error turning off display on suspend: {e}")
+                    finally:
+                        display.lcd.closeSerial()
+                    return 1
+                elif wParam in (win32con.PBT_APMRESUMEAUTOMATIC, getattr(win32con, "PBT_APMRESUMESUSPEND", 0x0007)):
+                    logger.info("Computer is resuming from sleep: reconnecting display in background...")
+                    def _resume_display():
+                        time.sleep(2.5)
+                        with config.theme_lock:
+                            if display.lcd.openSerial(max_retries=10, retry_interval=1.0):
+                                display.turn_on()
+                                display.display_static_images()
+                                display.display_static_text()
+                                try:
+                                    import library.stats as stats
+                                    stats.refresh_all(forced_refresh=True)
+                                except Exception as re:
+                                    logger.warning(f"Error refreshing stats on resume: {re}")
+                    threading.Thread(target=_resume_display, daemon=True).start()
+                    return 1
+            elif msg in (win32con.WM_QUERYENDSESSION, win32con.WM_ENDSESSION):
+                logger.info(f"Windows shutdown/logoff requested (msg={msg}): turning off screen immediately...")
+                try:
+                    display.turn_off(bypass_queue=True)
+                    time.sleep(0.08)
+                    display.lcd.closeSerial()
+                except Exception as e:
+                    logger.warning(f"Error turning off display on shutdown: {e}")
                 clean_stop()
+                return 1
+            elif msg in (win32con.WM_CLOSE, win32con.WM_DESTROY, win32con.WM_QUIT):
+                logger.info("Window close/destroy event, exiting")
+                clean_stop()
+                return 0
+            return win32gui.DefWindowProc(hWnd, msg, wParam, lParam)
 
     # Create a tray icon for the program, with an Exit entry in menu
     try:
@@ -221,28 +292,42 @@ if __name__ == "__main__":
     display.display_static_text()
 
     # Wait for static images/text to be displayed before starting monitoring (to avoid filling the queue while waiting)
-    wait_for_empty_queue(10)
+    wait_for_empty_queue(3)
 
-    # Start sensor scheduled reading. Avoid starting them all at the same time to optimize load
+    # Start sensor scheduled reading. Stagger rapidly so all metrics appear instantly
     logger.info("Starting system monitoring")
     import library.stats as stats
 
-    scheduler.CPUPercentage(); time.sleep(0.25)
-    scheduler.CPUFrequency(); time.sleep(0.25)
-    scheduler.CPULoad(); time.sleep(0.25)
-    scheduler.CPUTemperature(); time.sleep(0.25)
-    scheduler.CPUFanSpeed(); time.sleep(0.25)
-    scheduler.CPUPower(); time.sleep(0.25)
+    scheduler.CPUPercentage(); time.sleep(0.03)
+    scheduler.CPUFrequency(); time.sleep(0.03)
+    scheduler.CPULoad(); time.sleep(0.03)
+    scheduler.CPUTemperature(); time.sleep(0.03)
+    scheduler.CPUFanSpeed(); time.sleep(0.03)
+    scheduler.CPUPower(); time.sleep(0.03)
     if stats.Gpu.is_available():
-        scheduler.GpuStats(); time.sleep(0.25)
-    scheduler.MemoryStats(); time.sleep(0.25)
-    scheduler.DiskStats(); time.sleep(0.25)
-    scheduler.NetStats(); time.sleep(0.25)
-    scheduler.DateStats(); time.sleep(0.25)
-    scheduler.SystemUptimeStats(); time.sleep(0.25)
-    scheduler.CustomStats(); time.sleep(0.25)
-    scheduler.WeatherStats(); time.sleep(0.25)
-    scheduler.PingStats(); time.sleep(0.25)
+        scheduler.GpuStats(); time.sleep(0.03)
+    scheduler.MemoryStats(); time.sleep(0.03)
+    scheduler.DiskStats(); time.sleep(0.03)
+    scheduler.NetStats(); time.sleep(0.03)
+    scheduler.DateStats(); time.sleep(0.03)
+    scheduler.SystemUptimeStats(); time.sleep(0.03)
+    scheduler.CustomStats(); time.sleep(0.03)
+    scheduler.WeatherStats(); time.sleep(0.03)
+    scheduler.PingStats(); time.sleep(0.03)
+
+    # Start dynamic reactive RGB LED controller
+    try:
+        from library.rgb_dynamic import DynamicRgbManager
+        DynamicRgbManager.get_instance().start()
+    except Exception as rgb_err:
+        logger.debug(f"Could not start Dynamic RGB: {rgb_err}")
+
+    # Start automatic screen sleep on inactivity
+    try:
+        from library.screen_sleep import ScreenSleepManager
+        ScreenSleepManager.get_instance().start()
+    except Exception as sleep_err:
+        logger.debug(f"Could not start Screen Sleep Manager: {sleep_err}")
 
     # OS-specific tasks
     if tray_icon and platform.system() == "Darwin":  # macOS-specific
@@ -277,7 +362,10 @@ if __name__ == "__main__":
         wndclass.lpfnWndProc = messageMap
 
         try:
-            myWindowClass = win32gui.RegisterClass(wndclass)
+            try:
+                myWindowClass = win32gui.RegisterClass(wndclass)
+            except Exception:
+                myWindowClass = wndclass.lpszClassName
             hwnd = win32gui.CreateWindowEx(win32con.WS_EX_LEFT,
                                            myWindowClass,
                                            "turingEventWnd",
@@ -294,56 +382,61 @@ if __name__ == "__main__":
             game_check_counter = 0
             no_game_counter = 0
             ORIGINAL_THEME = config.CONFIG_DATA['config']['THEME']
-            AUTO_SWITCH_ENABLED = (ORIGINAL_THEME != "GamingOverlay")
+            GAMING_THEME = "GamingOverlayLandscape"
+            AUTO_SWITCH_ENABLED = (ORIGINAL_THEME != GAMING_THEME)
 
             while True:
-                # Receive and dispatch window messages
-                win32gui.PumpWaitingMessages()
+                try:
+                    # Receive and dispatch window messages
+                    win32gui.PumpWaitingMessages()
 
-                # Check if power_handler requested shutdown (suspend/shutdown)
-                if os.path.isfile(SHUTDOWN_SIGNAL_FILE):
-                    logger.info("Shutdown requested by power handler")
-                    try:
-                        os.remove(SHUTDOWN_SIGNAL_FILE)
-                    except Exception:
-                        pass
-                    clean_stop()
+                    # Check if power_handler requested shutdown (suspend/shutdown)
+                    if os.path.isfile(SHUTDOWN_SIGNAL_FILE):
+                        logger.info("Shutdown requested by power handler")
+                        try:
+                            os.remove(SHUTDOWN_SIGNAL_FILE)
+                        except Exception:
+                            pass
+                        clean_stop()
 
-                # Game detection via RTSS: when FPS > 0 a game is running
-                if AUTO_SWITCH_ENABLED:
-                    fps_val = rtss.read_fps()
-                    if fps_val > 0:
-                        game_check_counter += 1
-                        no_game_counter = 0
-                        if game_check_counter >= 3 and not game_mode:
-                            game_mode = True
-                            logger.info("Game detected - switching to GamingOverlay")
-                            # El lock evita que los hilos del scheduler lean THEME_DATA
-                            # a medias durante el cambio de tema.
-                            with theme_switch_lock:
-                                config.CONFIG_DATA['config']['THEME'] = "GamingOverlay"
-                                config.load_theme()
-                                display.display_static_images()
-                                display.display_static_text()
-                                stats.Gpu.stats()
-                                stats.Custom.stats()
-                                stats.Weather.stats()
-                    elif game_mode:
-                        no_game_counter += 1
-                        game_check_counter = 0
-                        if no_game_counter >= 6:
-                            game_mode = False
-                            logger.info("Game ended - switching back to normal theme")
-                            with theme_switch_lock:
-                                config.CONFIG_DATA['config']['THEME'] = ORIGINAL_THEME
-                                config.load_theme()
-                                display.display_static_images()
-                                display.display_static_text()
-                                stats.Weather.stats()
-                                stats.Custom.stats()
-                                stats.SystemUptime.stats()
+                    # Game detection via RTSS: when FPS > 0 a game is running
+                    if AUTO_SWITCH_ENABLED:
+                        try:
+                            fps_val = rtss.read_fps()
+                            if fps_val > 0:
+                                game_check_counter += 1
+                                no_game_counter = 0
+                                if game_check_counter >= 3 and not game_mode:
+                                    game_mode = True
+                                    logger.info(f"Game detected - switching to {GAMING_THEME}")
+                                    # El lock evita que los hilos del scheduler lean THEME_DATA
+                                    # a medias durante el cambio de tema.
+                                    with config.theme_lock:
+                                        config.CONFIG_DATA['config']['THEME'] = GAMING_THEME
+                                        config.load_theme()
+                                        display.display_static_images()
+                                        display.display_static_text()
+                                        stats.refresh_all(forced_refresh=True)
+                            elif game_mode:
+                                no_game_counter += 1
+                                game_check_counter = 0
+                                if no_game_counter >= 6:
+                                    game_mode = False
+                                    logger.info(f"Game ended - switching back to normal theme ({ORIGINAL_THEME})")
+                                    with config.theme_lock:
+                                        config.CONFIG_DATA['config']['THEME'] = ORIGINAL_THEME
+                                        config.load_theme()
+                                        display.display_static_images()
+                                        display.display_static_text()
+                                        stats.refresh_all(forced_refresh=True)
+                        except Exception as ge:
+                            logger.error(f"Error during theme auto-switch: {ge}")
 
-                time.sleep(0.5)
+                    time.sleep(0.5)
+
+                except Exception as loop_err:
+                    logger.error(f"Error in main event loop: {loop_err}")
+                    time.sleep(1)
 
         except Exception as e:
-            logger.error("Exception while creating event window: %s" % str(e))
+            logger.error("Exception in event window initialization: %s" % str(e))

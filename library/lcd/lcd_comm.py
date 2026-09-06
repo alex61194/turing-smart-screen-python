@@ -89,49 +89,81 @@ class LcdComm(ABC):
         else:
             return self.display_width
 
-    def openSerial(self):
-        if self.com_port == 'AUTO':
-            self.com_port = self.auto_detect_com_port()
-            if not self.com_port:
-                logger.error(
-                    "Cannot find COM port automatically, please run Configuration again and select COM port manually")
-                try:
-                    sys.exit(0)
-                except:
-                    os._exit(0)
-            else:
-                logger.debug(f"Auto detected COM port: {self.com_port}")
-        else:
-            logger.debug(f"Static COM port: {self.com_port}")
+    def openSerial(self, max_retries: int = 15, retry_interval: float = 2.0) -> bool:
+        target_port = self.com_port
+        for attempt in range(1, max_retries + 1):
+            current_port = target_port
+            if current_port == 'AUTO':
+                current_port = self.auto_detect_com_port()
 
-        try:
-            self.lcd_serial = serial.Serial(self.com_port, 115200, timeout=1, rtscts=True)
-        except Exception as e:
-            logger.error(f"Cannot open COM port {self.com_port}: {e}")
-            try:
-                sys.exit(0)
-            except:
-                os._exit(0)
+            if current_port:
+                try:
+                    self.lcd_serial = serial.Serial(
+                        current_port, 115200, timeout=1, write_timeout=1.5, rtscts=True
+                    )
+                    self.com_port = current_port
+                    logger.info(f"Connected to LCD display on {current_port}")
+                    return True
+                except Exception as e:
+                    logger.warning(
+                        f"Attempt {attempt}/{max_retries}: Cannot open COM port {current_port}: {e}. Retrying in {retry_interval}s..."
+                    )
+            else:
+                logger.warning(
+                    f"Attempt {attempt}/{max_retries}: Waiting for LCD COM port to appear... Retrying in {retry_interval}s..."
+                )
+            time.sleep(retry_interval)
+
+        logger.warning(
+            f"Could not open COM port after {max_retries} attempts ({max_retries * retry_interval:.1f}s). Will retry on next request."
+        )
+        return False
 
     def closeSerial(self):
         if self.lcd_serial is not None:
-            self.lcd_serial.close()
+            try:
+                self.lcd_serial.flush()
+            except Exception:
+                pass
+            try:
+                self.lcd_serial.close()
+            except Exception:
+                pass
+            self.lcd_serial = None
 
     def serial_write(self, data: bytes):
-        assert self.lcd_serial is not None
-        self.lcd_serial.write(data)
+        if self.lcd_serial is None:
+            self.openSerial(max_retries=2, retry_interval=0.5)
+        if self.lcd_serial is not None:
+            try:
+                self.lcd_serial.write(data)
+            except Exception as e:
+                logger.warning(f"Serial write failed: {e}")
+                self.closeSerial()
 
     def serial_read(self, size: int) -> bytes:
-        assert self.lcd_serial is not None
-        return self.lcd_serial.read(size)
+        if self.lcd_serial is None:
+            self.openSerial(max_retries=2, retry_interval=0.5)
+        if self.lcd_serial is not None:
+            try:
+                return self.lcd_serial.read(size)
+            except Exception as e:
+                logger.warning(f"Serial read failed: {e}")
+                self.closeSerial()
+        return b""
 
     def serial_readall(self) -> bytes:
-        assert self.lcd_serial is not None
-        return self.lcd_serial.readall()
+        if self.lcd_serial is not None:
+            return self.lcd_serial.readall()
+        return b""
 
     def serial_flush_input(self):
         if self.lcd_serial is not None:
-            self.lcd_serial.reset_input_buffer()
+            try:
+                self.lcd_serial.reset_input_buffer()
+                self.lcd_serial.reset_output_buffer()
+            except Exception:
+                pass
 
     def WriteData(self, byteBuffer: bytearray):
         self.WriteLine(bytes(byteBuffer))
@@ -147,38 +179,42 @@ class LcdComm(ABC):
     def WriteLine(self, line: bytes):
         try:
             self.serial_write(line)
-            if platform.system() == "Darwin":
-                # macOS needs the serial buffer to be flushed regularly to avoid bitmap corruption on the display
-                # See https://github.com/mathoudebine/turing-smart-screen-python/issues/7
+            if platform.system() == "Darwin" and self.lcd_serial:
                 self.lcd_serial.flush()
         except serial.SerialTimeoutException:
-            # We timed-out trying to write to our device, slow things down.
-            logger.warning("(Write line) Too fast! Slow down!")
-        except serial.SerialException:
-            # Error writing data to device: close and reopen serial port, try to write again
-            logger.error(
-                "SerialException: Failed to send serial data to device. Closing and reopening COM port before retrying once.")
-            self.closeSerial()
-            time.sleep(1)
-            self.openSerial()
-            self.serial_write(line)
+            logger.warning("(Write line) Timeout sending data to display, dropping frame")
+        except Exception as e:
+            logger.warning(
+                f"Serial write error: {e}. Reopening COM port and retrying once..."
+            )
+            try:
+                self.closeSerial()
+                time.sleep(0.5)
+                self.openSerial(max_retries=5, retry_interval=1.0)
+                if self.lcd_serial:
+                    self.lcd_serial.write(line)
+            except Exception as retry_err:
+                logger.error(f"Failed to send serial data after reconnect retry: {retry_err}")
 
     def ReadData(self, readSize: int):
         try:
-            response = self.serial_read(readSize)
-            # logger.debug("Received: [{}]".format(str(response, 'utf-8')))
-            return response
-        except serial.SerialTimeoutException:
-            # We timed-out trying to read from our device, slow things down.
-            logger.warning("(Read data) Too fast! Slow down!")
-        except serial.SerialException:
-            # Error writing data to device: close and reopen serial port, try to read again
-            logger.error(
-                "SerialException: Failed to read serial data from device. Closing and reopening COM port before retrying once.")
-            self.closeSerial()
-            time.sleep(1)
-            self.openSerial()
             return self.serial_read(readSize)
+        except serial.SerialTimeoutException:
+            logger.warning("(Read data) Timeout reading from display")
+            return b""
+        except Exception as e:
+            logger.warning(
+                f"Serial read error: {e}. Reopening COM port..."
+            )
+            try:
+                self.closeSerial()
+                time.sleep(0.5)
+                self.openSerial(max_retries=5, retry_interval=1.0)
+                if self.lcd_serial:
+                    return self.lcd_serial.read(readSize)
+            except Exception:
+                pass
+            return b""
 
     @staticmethod
     def auto_detect_com_port() -> Optional[str]:
@@ -338,7 +374,8 @@ class LcdComm(ABC):
                            bar_outline: bool = True,
                            background_color: Color = (255, 255, 255),
                            background_image: Optional[str] = None,
-                           reverse_direction: Optional[bool] = False):
+                           reverse_direction: Optional[bool] = False,
+                           style: Optional[str] = None):
         # Generate a progress bar and display it
         # Provide the background image path to display progress bar with transparent background
 
@@ -367,6 +404,29 @@ class LcdComm(ABC):
 
             # Crop bitmap to keep only the progress bar background
             bar_image = bar_image.crop(box=(x, y, x + width, y + height))
+
+        if style == "segmented_nexus":
+            total_segments = 14
+            gap = 2
+            seg_w = (width - (gap * (total_segments - 1))) // total_segments
+            span = (max_value - min_value) if (max_value - min_value) != 0 else 100
+            active_count = max(0, min(total_segments, int(round(((value - min_value) / span) * total_segments))))
+            draw = ImageDraw.Draw(bar_image)
+            for i in range(total_segments):
+                sx0 = i * (seg_w + gap)
+                sx1 = sx0 + seg_w
+                if i < active_count:
+                    if i < 8:
+                        seg_color = (0, 229, 255)
+                    elif i < 11:
+                        seg_color = (168, 85, 247)
+                    else:
+                        seg_color = (245, 158, 11)
+                else:
+                    seg_color = (25, 27, 55)
+                draw.rectangle([sx0, 0, sx1, height - 1], fill=seg_color)
+            self.DisplayPILImage(bar_image, x, y)
+            return
 
         # Draw progress bar. Fill has to be computed from the offset
         # into [min_value, max_value], not the raw value; otherwise a

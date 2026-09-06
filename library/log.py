@@ -30,8 +30,15 @@ try:
 except Exception:
     pass
 
+class SafeRotatingFileHandler(RotatingFileHandler):
+    def doRollover(self):
+        try:
+            super().doRollover()
+        except (PermissionError, OSError):
+            pass
+
 _handlers = [
-    RotatingFileHandler("log.log", maxBytes=1000000, backupCount=3, encoding="utf-8"),
+    SafeRotatingFileHandler("log.log", maxBytes=2000000, backupCount=3, encoding="utf-8", delay=True),
 ]
 if sys.stdout is not None:
     _handlers.append(logging.StreamHandler(sys.stdout))

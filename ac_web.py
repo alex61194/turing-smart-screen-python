@@ -127,7 +127,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="AC Midea Control", lifespan=lifespan)
 
 MODE_NAMES = {
-    1: "AUTO", 2: "FRÍO", 3: "SECO",
+    1: "AUTO", 2: "FRIO", 3: "SECO",
     4: "CALOR", 5: "VENT", 6: "S.DRY",
 }
 MODE_VALUES = {v: k for k, v in MODE_NAMES.items()}
@@ -178,7 +178,7 @@ async def _get_device() -> AirConditioner:
 
 _last_refresh_time = 0.0
 _cached_status = None
-_CACHE_TTL = 1.0
+_CACHE_TTL = 3.0
 
 
 async def _refresh(force: bool = False):
@@ -243,8 +243,10 @@ async def index():
 async def api_status():
     try:
         dev = await _refresh()
-        return {"status": _status_dict(dev)}
+        return {"status": _cached_status or _status_dict(dev)}
     except Exception as e:
+        if _cached_status:
+            return {"status": _cached_status}
         return {"error": str(e)}
 
 
@@ -372,7 +374,6 @@ async def api_clean():
     try:
         dev = await _get_device()
         await dev.start_self_clean()
-        await _apply()
         return {"status": _status_dict(dev), "message": "Modo autolimpieza i-Clean iniciado exitosamente"}
     except Exception as e:
         return {"error": str(e)}
@@ -414,11 +415,7 @@ async def api_swing(mode: str = Query(...)):
 async def api_display(enable: Optional[bool] = Query(None)):
     try:
         dev = await _get_device()
-        if enable is None:
-            dev.display_on = not dev.display_on
-        else:
-            dev.display_on = enable
-        await _apply()
+        await dev.toggle_display()
         return {"status": _status_dict(dev)}
     except Exception as e:
         return {"error": str(e)}
@@ -437,6 +434,12 @@ async def api_toggle():
 
 if __name__ == "__main__":
     import sys
+    if sys.platform == "win32":
+        import ctypes
+        _ac_mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\TuringACWeb_SingleInstance_Mutex")
+        if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            sys.exit(0)
+
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:

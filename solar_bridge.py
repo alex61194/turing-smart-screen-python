@@ -1,16 +1,31 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """Solar bridge: keeps inverter WiFi alive, reads Modbus, serves HTTP."""
-import os, sys, socket, struct, json, time, subprocess, threading
-from http.server import HTTPServer, BaseHTTPRequestHandler
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_DIR = os.path.join(BASE_DIR, "logs")
-os.makedirs(LOG_DIR, exist_ok=True)
+import json
+import logging
+import os
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
-if sys.stdout is None:
-    sys.stdout = open(os.path.join(LOG_DIR, "solar_stdout.log"), "a", encoding="utf-8")
-if sys.stderr is None:
-    sys.stderr = open(os.path.join(LOG_DIR, "solar_stderr.log"), "a", encoding="utf-8")
+BASE_DIR = Path(__file__).resolve().parent
+LOG_DIR = BASE_DIR / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+logger = logging.getLogger("solar_bridge")
+logger.setLevel(logging.INFO)
+_handler = RotatingFileHandler(
+    LOG_DIR / "solar_bridge.log", maxBytes=500_000, backupCount=2, encoding="utf-8"
+)
+_handler.setFormatter(logging.Formatter("[%(asctime)s] %(levelname)s: %(message)s", "%Y-%m-%d %H:%M:%S"))
+logger.addHandler(_handler)
 
 HOST, PORT, SLAVE = "192.168.200.1", 6607, 0
 HTTP_PORT = 65000
@@ -30,40 +45,39 @@ _CF = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") els
 WLAN_PROFILE = "SUN2000-102090021088"
 WLAN_IFACE = "Wi-Fi 2"
 
+# --- Mutex de instancia unica ---
+if sys.platform == "win32":
+    import ctypes
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    _solar_mutex = kernel32.CreateMutexW(None, False, "Global\\TuringSolarBridge_SingleInstance_Mutex")
+    if ctypes.get_last_error() in (183, 5):  # ERROR_ALREADY_EXISTS or ACCESS_DENIED
+        sys.exit(0)
+
 # --- Conexion WLAN nativa por perfil (wlanapi.dll) ---
-# Windows 11 exige permiso de ubicacion para `netsh wlan connect` porque valida
-# el perfil contra la lista de redes visibles (WlanGetAvailableNetworkList -> error 5).
-# WlanConnect en modo perfil pide al servicio WLAN conectar con el perfil guardado
-# sin escaneo de usuario, asi que no depende de ese permiso.
 import ctypes
 from ctypes import wintypes
-
 
 class _GUID(ctypes.Structure):
     _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
                 ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
-
 
 class _WLAN_INTERFACE_INFO(ctypes.Structure):
     _fields_ = [("InterfaceGuid", _GUID),
                 ("strInterfaceDescription", ctypes.c_wchar * 256),
                 ("isState", wintypes.DWORD)]
 
-
 class _WLAN_INTERFACE_INFO_LIST(ctypes.Structure):
     _fields_ = [("dwNumberOfItems", wintypes.DWORD),
                 ("dwIndex", wintypes.DWORD),
                 ("InterfaceInfo", _WLAN_INTERFACE_INFO * 1)]
 
-
 class _WLAN_CONN_PARAMS(ctypes.Structure):
-    _fields_ = [("wlanConnectionMode", wintypes.DWORD),  # 0 = perfil guardado
+    _fields_ = [("wlanConnectionMode", wintypes.DWORD),
                 ("strProfile", wintypes.LPCWSTR),
                 ("pDot11Ssid", ctypes.c_void_p),
                 ("pDesiredBssidList", ctypes.c_void_p),
-                ("dot11BssType", wintypes.DWORD),        # 1 = any
+                ("dot11BssType", wintypes.DWORD),
                 ("dwFlags", wintypes.DWORD)]
-
 
 def wlan_connect_profile(profile_name):
     """Pide conectar con un perfil WLAN guardado; devuelve (ok, detalle)."""
@@ -91,9 +105,9 @@ def wlan_connect_profile(profile_name):
                 if n < 1:
                     return False, "sin interfaces WLAN"
                 params = _WLAN_CONN_PARAMS()
-                params.wlanConnectionMode = 0   # wlan_connection_mode_profile
+                params.wlanConnectionMode = 0
                 params.strProfile = profile_name
-                params.dot11BssType = 1         # any
+                params.dot11BssType = 1
                 params.dwFlags = 0
                 res = wl.WlanConnect(h, ctypes.byref(infos[0].InterfaceGuid), ctypes.byref(params), None)
                 return (res == 0), ("WlanConnect enviado" if res == 0 else "WlanConnect error %d" % res)
@@ -104,11 +118,10 @@ def wlan_connect_profile(profile_name):
     except Exception as e:
         return False, "wlanapi: %s" % e
 
-
 def netsh(*args):
     try:
         subprocess.run(["netsh"] + list(args), capture_output=True, timeout=10, creationflags=_CF)
-    except:
+    except Exception:
         pass
 
 def wifi_ensure():
@@ -117,87 +130,91 @@ def wifi_ensure():
                            capture_output=True, text=True, timeout=10, creationflags=_CF)
         if "conectado" in r.stdout and "SUN2000" in r.stdout:
             return
-    except:
+    except Exception:
         pass
-    # 1) Conexion nativa por perfil (no requiere permiso de ubicacion)
+    # 1) Conexion nativa por perfil
     ok, _detail = wlan_connect_profile(WLAN_PROFILE)
     if ok:
         time.sleep(6)
         return
-    # 2) Fallback netsh (solo funciona con ubicacion activada en Windows 11)
+    # 2) Fallback netsh
     netsh("wlan", "connect", "name=" + WLAN_PROFILE, "interface=" + WLAN_IFACE)
     time.sleep(4)
 
 def reader():
     global cache
     s = None
+    logger.info("Solar reader thread started.")
+
     while True:
         try:
             if s is None:
                 wifi_ensure()
+                logger.info(f"Opening socket to Huawei inverter {HOST}:{PORT}...")
                 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(15)
+                s.settimeout(12)
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 try:
                     s.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 5000, 3000))
-                except:
+                except Exception:
                     pass
                 s.connect((HOST, PORT))
+                logger.info(f"Connected to inverter. Waiting {WARMUP}s warmup before Modbus poll...")
                 if WARMUP > 0:
                     time.sleep(WARMUP)
+                logger.info("Warmup done. Polling Modbus registers.")
 
             now = time.time()
-            # PV1 V+I (regs 32016-32017, U16 each)
-            s.sendall(struct.pack(">HHHBBHH", 1, 0, 6, SLAVE, 3, 32016, 2))
-            r1 = s.recv(4096)
-            # Active Power (regs 32064-32065, U32)
-            s.sendall(struct.pack(">HHHBBHH", 2, 0, 6, SLAVE, 3, 32064, 2))
-            r2 = s.recv(4096)
-            # Grid/Power Meter (regs 37113-37114, U32)
-            s.sendall(struct.pack(">HHHBBHH", 3, 0, 6, SLAVE, 3, 37113, 2))
-            r3 = s.recv(4096)
-            # Total Yield (regs 32106-32107, U32)
-            s.sendall(struct.pack(">HHHBBHH", 4, 0, 6, SLAVE, 3, 32106, 2))
-            r4 = s.recv(4096)
-            # Daily Yield (regs 32114-32115, U32)
-            s.sendall(struct.pack(">HHHBBHH", 5, 0, 6, SLAVE, 3, 32114, 2))
-            r5 = s.recv(4096)
 
-            d = {"state": "ok", "_ts": now}
+            def _read_modbus(trans_id, reg, count):
+                s.sendall(struct.pack(">HHHBBHH", trans_id, 0, 6, SLAVE, 3, reg, count))
+                time.sleep(0.08)
+                data = s.recv(4096)
+                if not data or len(data) < 9 or data[7] != 3:
+                    raise ConnectionError(f"Bad Modbus resp for reg {reg}: len={len(data) if data else 0}")
+                return data
 
-            # PV1 V+I -> V, I, PV power (DC)
-            if r1 and len(r1) >= 13 and r1[7] == 3:
-                pv = struct.unpack(">HH", r1[9:13])
-                d["v"] = round(pv[0] / 10, 1)
-                d["i"] = round(pv[1] / 100, 2)
-                d["pv_w"] = round(pv[0] / 10 * pv[1] / 100)
+            r1 = _read_modbus(1, 32016, 2)  # PV1 V+I
+            r2 = _read_modbus(2, 32064, 2)  # Active Power (AC output)
+            r3 = _read_modbus(3, 37113, 2)  # Grid Meter (positive=export, negative=import)
+            r4 = _read_modbus(4, 32106, 2)  # Total Yield
+            r5 = _read_modbus(5, 32114, 2)  # Daily Yield
 
-            # Active Power (AC output of inverter, W)
-            if r2 and len(r2) >= 13 and r2[7] == 3:
-                ap = struct.unpack(">HH", r2[9:13])
-                u32 = ap[0] * 65536 + ap[1]
-                d["ac_w"] = u32 if u32 < 0x80000000 else u32 - 0x100000000
+            pv = struct.unpack(">HH", r1[9:13])
+            v = round(pv[0] / 10, 1)
+            i = round(pv[1] / 100, 2)
+            pv_w = round(v * i)
 
-            # Grid Power (meter, W, positive=import, negative=export)
-            if r3 and len(r3) >= 13 and r3[7] == 3:
-                gp = struct.unpack(">HH", r3[9:13])
-                u32 = gp[0] * 65536 + gp[1]
-                d["grid_w"] = u32 if u32 < 0x80000000 else u32 - 0x100000000
-                if "ac_w" in d:
-                    d["house_w"] = d["ac_w"] - d["grid_w"]
+            ap = struct.unpack(">HH", r2[9:13])
+            u32_ac = ap[0] * 65536 + ap[1]
+            ac_w = u32_ac if u32_ac < 0x80000000 else u32_ac - 0x100000000
 
-            # Total Yield
-            if r4 and len(r4) >= 13 and r4[7] == 3:
-                y = struct.unpack(">HH", r4[9:13])
-                d["total_kwh"] = round((y[0] * 65536 + y[1]) / 100, 2)
+            gp = struct.unpack(">HH", r3[9:13])
+            u32_grid = gp[0] * 65536 + gp[1]
+            grid_signed = u32_grid if u32_grid < 0x80000000 else u32_grid - 0x100000000
 
-            # Daily Yield
-            if r5 and len(r5) >= 13 and r5[7] == 3:
-                dy = struct.unpack(">HH", r5[9:13])
-                d["daily_kwh"] = round((dy[0] * 65536 + dy[1]) / 100, 2)
+            house_w = max(0, ac_w - grid_signed)
+            surplus_w = ac_w - house_w
 
-            if "ac_w" in d and "house_w" in d:
-                d["surplus_w"] = d["ac_w"] - d["house_w"]
+            y = struct.unpack(">HH", r4[9:13])
+            total_kwh = round((y[0] * 65536 + y[1]) / 100, 2)
+
+            dy = struct.unpack(">HH", r5[9:13])
+            daily_kwh = round((dy[0] * 65536 + dy[1]) / 100, 2)
+
+            d = {
+                "state": "ok",
+                "pv_w": pv_w,
+                "ac_w": ac_w,
+                "grid_w": grid_signed,
+                "house_w": house_w,
+                "surplus_w": surplus_w,
+                "total_kwh": total_kwh,
+                "daily_kwh": daily_kwh,
+                "v": v,
+                "i": i,
+                "_ts": now
+            }
 
             with lock:
                 cache = d
@@ -205,19 +222,23 @@ def reader():
             time.sleep(INTERVAL)
 
         except Exception as e:
+            logger.warning(f"Modbus reader exception: {e}")
             with lock:
-                cache = {
-                    "state": "error", "error": str(e), "_ts": time.time(),
-                    "pv_w": 0, "ac_w": 0, "grid_w": 0, "house_w": 0, "surplus_w": 0,
-                    "total_kwh": cache.get("total_kwh", 0.0),
-                    "daily_kwh": cache.get("daily_kwh", 0.0),
-                    "v": 0.0, "i": 0.0
-                }
-            try:
-                if s: s.close()
-            except:
-                pass
-            s = None
+                cache["state"] = "retrying"
+                cache["_ts"] = time.time()
+                cache["error"] = str(e)
+                # At night time (no sun), solar generation is definitely 0
+                hour = time.localtime().tm_hour
+                if hour < 7 or hour >= 21:
+                    cache["pv_w"] = 0
+                    cache["ac_w"] = 0
+                    cache["surplus_w"] = 0
+            if s:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+                s = None
             time.sleep(4)
 
 def keepalive():
@@ -252,7 +273,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 addr = int(addr_s)
                 val = int(val_s)
-            except:
+            except Exception:
                 self._json({"error": "bad num"}, 400)
                 return
             ALLOWED = {40000, 40002}
@@ -295,10 +316,11 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     BIND_HOST = os.environ.get("BIND_HOST", "0.0.0.0")
-    threading.Thread(target=keepalive, daemon=True).start()
-    threading.Thread(target=reader, daemon=True).start()
+    threading.Thread(target=keepalive, daemon=True, name="WiFiKeepalive").start()
+    threading.Thread(target=reader, daemon=True, name="ModbusReader").start()
+    logger.info(f"Solar HTTP server listening on {BIND_HOST}:{HTTP_PORT}")
     try:
         httpd = HTTPServer((BIND_HOST, HTTP_PORT), H)
         httpd.serve_forever()
     except Exception as e:
-        sys.stderr.write(f"Server error: {e}\n")
+        logger.error(f"Solar HTTP server fatal error: {e}")

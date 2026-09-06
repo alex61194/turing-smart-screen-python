@@ -10,6 +10,13 @@ import time
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
+if sys.platform == "win32":
+    import ctypes
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    _lights_mutex = kernel32.CreateMutexW(None, False, "Global\\TuringLightsBridge_SingleInstance_Mutex")
+    if ctypes.get_last_error() in (183, 5):  # ERROR_ALREADY_EXISTS or ACCESS_DENIED
+        sys.exit(0)
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(BASE_DIR, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)

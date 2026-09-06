@@ -44,6 +44,11 @@ THEME_DEFAULT = load_yaml(MAIN_DIRECTORY / "res/themes/default.yaml")
 THEME_DATA = None
 
 
+import threading
+
+theme_lock = threading.RLock()
+
+
 def copy_default(default, theme):
     """recursively supply default values into a dict of dicts of dicts ...."""
     for k, v in default.items():
@@ -55,19 +60,27 @@ def copy_default(default, theme):
 
 def load_theme():
     global THEME_DATA
-    try:
-        theme_path = Path("res/themes/" + CONFIG_DATA['config']['THEME'])
-        logger.info("Loading theme %s from %s" % (CONFIG_DATA['config']['THEME'], theme_path / "theme.yaml"))
-        THEME_DATA = load_yaml(MAIN_DIRECTORY / theme_path / "theme.yaml")
-        THEME_DATA['PATH'] = str(MAIN_DIRECTORY / theme_path) + "/"
-    except Exception:
-        logger.error("Theme not found or contains errors!")
+    with theme_lock:
         try:
-            sys.exit(1)
-        except Exception:
-            os._exit(1)
-
-    copy_default(copy.deepcopy(THEME_DEFAULT), THEME_DATA)
+            theme_path = Path("res/themes/" + CONFIG_DATA['config']['THEME'])
+            logger.info("Loading theme %s from %s" % (CONFIG_DATA['config']['THEME'], theme_path / "theme.yaml"))
+            loaded = load_yaml(MAIN_DIRECTORY / theme_path / "theme.yaml")
+            loaded['PATH'] = str(MAIN_DIRECTORY / theme_path) + "/"
+            copy_default(copy.deepcopy(THEME_DEFAULT), loaded)
+            THEME_DATA = loaded
+            try:
+                import library.stats as stats
+                if hasattr(stats, 'Custom') and hasattr(stats.Custom, 'clear_cache'):
+                    stats.Custom.clear_cache()
+            except Exception:
+                pass
+        except Exception as e:
+            logger.error(f"Error loading theme: {e}")
+            if THEME_DATA is None:
+                try:
+                    sys.exit(1)
+                except Exception:
+                    os._exit(1)
 
 
 def check_theme_compatible(display_size: str):

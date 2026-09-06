@@ -1,0 +1,192 @@
+author: "Ballbreaker (adapted for Alex RTX 4070 / i7-12700K)"
+
+display:
+  DISPLAY_SIZE: '3.5"'
+  DISPLAY_ORIENTATION: landscape
+  DISPLAY_RGB_LED: 180, 0, 255
+
+static_images:
+  BACKGROUND:
+    PATH: background.png
+    X: 0
+    Y: 0
+    WIDTH: 480
+    HEIGHT: 320
+
+STATS:
+  CPU:
+    TEMPERATURE:
+      INTERVAL: 1
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 100
+        Y: 30
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 28
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+
+    PERCENTAGE:
+      INTERVAL: 1
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 28
+        Y: 33
+        FONT: roboto-mono/RobotoMono-Bold.ttf
+        FONT_SIZE: 20
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+        ANCHOR: lt
+
+    FREQUENCY:
+      INTERVAL: 1
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 330
+        Y: 15
+        WIDTH: 120
+        HEIGHT: 26
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 24
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+        ANCHOR: lt
+
+    FAN_SPEED:
+      INTERVAL: 2
+      TEXT:
+        SHOW: False
+
+  CUSTOM:
+    INTERVAL: 1
+    CpuWatts:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 182
+        Y: 20
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 17
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+
+    GpuWatts:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 182
+        Y: 44
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 17
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+
+    FpsOnePercentLow:
+      TEXT:
+        SHOW: True
+        X: 360
+        Y: 248
+        WIDTH: 90
+        HEIGHT: 18
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 245, 158, 11
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+    FrametimeMs:
+      TEXT:
+        SHOW: True
+        X: 360
+        Y: 270
+        WIDTH: 90
+        HEIGHT: 18
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 14
+        FONT_COLOR: 16, 185, 129
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+  MEMORY:
+    INTERVAL: 1
+    VIRTUAL:
+      PERCENT_TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 394
+        Y: 122
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 28
+        FONT_COLOR: 200, 200, 200
+        BACKGROUND_IMAGE: background.png
+
+      USED:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 340
+        Y: 202
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 22
+        FONT_COLOR: 200, 200, 200
+        BACKGROUND_IMAGE: background.png
+
+  GPU:
+    INTERVAL: 1
+    PERCENTAGE:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 75
+        Y: 200
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 20
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+
+    MEMORY:
+      INTERVAL: 1
+      GRAPH:
+        SHOW: False
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 25
+        Y: 165
+        FONT: roboto-mono/RobotoMono-Bold.ttf
+        FONT_SIZE: 15
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+
+    TEMPERATURE:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 152
+        Y: 128
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 28
+        FONT_COLOR: 220, 220, 220
+        BACKGROUND_IMAGE: background.png
+
+    FAN_SPEED:
+      TEXT:
+        SHOW: False
+
+    FPS:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 184
+        Y: 266
+        MIN_SIZE: 4
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 38
+        FONT_COLOR: 235, 235, 235
+        BACKGROUND_IMAGE: background.png
+      LINE_GRAPH:
+        SHOW: False

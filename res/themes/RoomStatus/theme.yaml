@@ -1,11 +1,8 @@
----
-author: "RoomStatus — Ultra High-Legibility Sci-Fi HUD v9"
-
+author: RoomStatus — Next-Gen Sci-Fi Glassmorphism HUD v10 (Dashboard Aesthetic)
 display:
   DISPLAY_SIZE: 3.5"
   DISPLAY_ORIENTATION: portrait
-  DISPLAY_RGB_LED: 189, 147, 249
-
+  DISPLAY_RGB_LED: 0, 240, 255
 static_images:
   BACKGROUND:
     PATH: background.png
@@ -13,431 +10,425 @@ static_images:
     Y: 0
     WIDTH: 320
     HEIGHT: 480
-
 static_text:
   HEADER_LABEL:
-    TEXT: "ROOMSTATUS"
+    TEXT: ROOMSTATUS
     X: 14
     Y: 8
     WIDTH: 100
     HEIGHT: 16
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 10
-    FONT_COLOR: 189, 147, 249
+    FONT_COLOR: 0, 240, 255
     BACKGROUND_IMAGE: background.png
     ANCHOR: lt
     ALIGN: left
-
   PING_LABEL:
-    TEXT: "PING"
+    TEXT: PING
     X: 236
     Y: 8
     WIDTH: 32
     HEIGHT: 16
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 98, 114, 164
+    FONT_COLOR: 78, 93, 120
     BACKGROUND_IMAGE: background.png
-
   EXTERIOR_BADGE:
-    TEXT: "EXTERIOR"
+    TEXT: EXTERIOR
     X: 16
-    Y: 32
+    Y: 34
     WIDTH: 90
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 233, 253
+    FONT_COLOR: 0, 240, 255
     BACKGROUND_IMAGE: background.png
-
   FEELS_LABEL:
-    TEXT: "SENSACIÓN"
+    TEXT: SENSACIÓN
     X: 80
     Y: 88
     WIDTH: 100
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   HUM_LABEL:
-    TEXT: "HUMEDAD"
+    TEXT: HUMEDAD
     X: 240
     Y: 88
     WIDTH: 100
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   SOLAR_BADGE:
-    TEXT: "ENERGÍA SOLAR"
+    TEXT: ENERGÍA SOLAR
     X: 16
     Y: 138
     WIDTH: 130
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 241, 250, 140
+    FONT_COLOR: 16, 185, 129
     BACKGROUND_IMAGE: background.png
-
   SOLAR_LABEL:
-    TEXT: "PLACAS"
+    TEXT: PLACAS
     X: 80
     Y: 154
     WIDTH: 100
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   HOUSE_LABEL:
-    TEXT: "CONSUMO CASA"
+    TEXT: CONSUMO CASA
     X: 240
     Y: 154
     WIDTH: 120
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   SURPLUS_LABEL:
-    TEXT: "AHORRO / BALANCE"
+    TEXT: AHORRO / BALANCE
     X: 80
     Y: 198
     WIDTH: 130
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   TODAY_SOLAR_LABEL:
-    TEXT: "GENERADO HOY"
+    TEXT: GENERADO HOY
     X: 240
     Y: 198
     WIDTH: 120
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   HARDWARE_BADGE:
-    TEXT: "SISTEMA & HARDWARE"
+    TEXT: SISTEMA & HARDWARE
     X: 16
     Y: 256
     WIDTH: 190
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 189, 147, 249
+    FONT_COLOR: 168, 85, 247
     BACKGROUND_IMAGE: background.png
-
   CPU_LABEL:
-    TEXT: "CPU"
+    TEXT: CPU
     X: 18
     Y: 274
     WIDTH: 30
     HEIGHT: 18
     FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
     FONT_SIZE: 11
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
-
   GPU_LABEL:
-    TEXT: "GPU"
+    TEXT: GPU
     X: 18
     Y: 298
     WIDTH: 30
     HEIGHT: 18
     FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
     FONT_SIZE: 11
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
-
   RAM_LABEL:
-    TEXT: "RAM"
+    TEXT: RAM
     X: 18
     Y: 322
     WIDTH: 30
     HEIGHT: 18
     FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
     FONT_SIZE: 11
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
-
   AC_BADGE:
-    TEXT: "CLIMATIZACIÓN MIDEA"
+    TEXT: CLIMATIZACIÓN MIDEA
     X: 16
-    Y: 356
+    Y: 358
     WIDTH: 200
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 80, 250, 123
+    FONT_COLOR: 59, 130, 246
     BACKGROUND_IMAGE: background.png
-
   AC_MODE_LABEL:
-    TEXT: "MODO"
+    TEXT: MODO
     X: 80
-    Y: 408
+    Y: 404
     WIDTH: 100
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   AC_FAN_LABEL:
-    TEXT: "VENTILADOR"
+    TEXT: VENTILADOR
     X: 240
-    Y: 408
+    Y: 404
     WIDTH: 100
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   AC_POWER_LABEL:
-    TEXT: "POTENCIA"
+    TEXT: POTENCIA
     X: 80
-    Y: 432
+    Y: 436
     WIDTH: 100
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
   AC_TOTAL_LABEL:
-    TEXT: "CONSUMO HOY"
+    TEXT: CONSUMO HOY
     X: 240
-    Y: 432
+    Y: 436
     WIDTH: 120
     HEIGHT: 14
-    FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+    FONT: roboto-condensed/RobotoCondensed-Bold.ttf
     FONT_SIZE: 9
-    FONT_COLOR: 139, 148, 178
+    FONT_COLOR: 139, 155, 180
     BACKGROUND_IMAGE: background.png
     ANCHOR: mt
     ALIGN: center
-
 STATS:
   CPU:
     PERCENTAGE:
       INTERVAL: 1
       TEXT:
-        SHOW: True
-        SHOW_UNIT: True
+        SHOW: true
+        SHOW_UNIT: true
         X: 52
         Y: 274
         WIDTH: 45
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 11
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
       GRAPH:
-        SHOW: True
-        X: 160
-        Y: 277
-        WIDTH: 142
-        HEIGHT: 8
-        BAR_COLOR: 139, 233, 253
+        SHOW: true
+        X: 178
+        Y: 280
+        WIDTH: 120
+        HEIGHT: 6
+        BAR_COLOR: 168, 85, 247
         BACKGROUND_IMAGE: background.png
       RADIAL:
-        SHOW: False
+        SHOW: false
       LINE_GRAPH:
-        SHOW: False
+        SHOW: false
     TEMPERATURE:
       INTERVAL: 5
       TEXT:
-        SHOW: True
-        SHOW_UNIT: True
+        SHOW: true
+        SHOW_UNIT: true
         X: 100
         Y: 274
         WIDTH: 55
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 11
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
       RADIAL:
-        SHOW: False
+        SHOW: false
       GRAPH:
-        SHOW: False
+        SHOW: false
       LINE_GRAPH:
-        SHOW: False
+        SHOW: false
     FREQUENCY:
       INTERVAL: 1
       TEXT:
-        SHOW: False
+        SHOW: false
     FAN_SPEED:
       TEXT:
-        SHOW: False
+        SHOW: false
     POWER:
       INTERVAL: 1
       TEXT:
-        SHOW: False
+        SHOW: false
     LOAD:
       INTERVAL: 0
       ONE:
         TEXT:
-          SHOW: False
+          SHOW: false
       FIVE:
         TEXT:
-          SHOW: False
+          SHOW: false
       FIFTEEN:
         TEXT:
-          SHOW: False
+          SHOW: false
   GPU:
     INTERVAL: 1
     PERCENTAGE:
       TEXT:
-        SHOW: True
-        SHOW_UNIT: True
+        SHOW: true
+        SHOW_UNIT: true
         X: 52
         Y: 298
         WIDTH: 45
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 11
-        FONT_COLOR: 80, 250, 123
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
       GRAPH:
-        SHOW: True
-        X: 160
-        Y: 301
-        WIDTH: 142
-        HEIGHT: 8
-        BAR_COLOR: 80, 250, 123
+        SHOW: true
+        X: 178
+        Y: 304
+        WIDTH: 120
+        HEIGHT: 6
+        BAR_COLOR: 16, 185, 129
         BACKGROUND_IMAGE: background.png
       RADIAL:
-        SHOW: False
+        SHOW: false
       LINE_GRAPH:
-        SHOW: False
+        SHOW: false
     TEMPERATURE:
       TEXT:
-        SHOW: True
-        SHOW_UNIT: True
+        SHOW: true
+        SHOW_UNIT: true
         X: 100
         Y: 298
         WIDTH: 55
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 11
-        FONT_COLOR: 80, 250, 123
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
       RADIAL:
-        SHOW: False
+        SHOW: false
       GRAPH:
-        SHOW: False
+        SHOW: false
       LINE_GRAPH:
-        SHOW: False
+        SHOW: false
     MEMORY_PERCENT:
       TEXT:
-        SHOW: False
+        SHOW: false
       LINE_GRAPH:
-        SHOW: False
+        SHOW: false
     MEMORY:
       TEXT:
-        SHOW: False
+        SHOW: false
     MEMORY_USED:
       TEXT:
-        SHOW: False
+        SHOW: false
     MEMORY_TOTAL:
       TEXT:
-        SHOW: False
+        SHOW: false
     FPS:
       TEXT:
-        SHOW: False
+        SHOW: false
     FAN_SPEED:
       TEXT:
-        SHOW: False
+        SHOW: false
     FREQUENCY:
       TEXT:
-        SHOW: False
+        SHOW: false
     POWER:
       TEXT:
-        SHOW: False
+        SHOW: false
   MEMORY:
     INTERVAL: 2
     VIRTUAL:
       PERCENT_TEXT:
-        SHOW: True
-        SHOW_UNIT: True
+        SHOW: true
+        SHOW_UNIT: true
         X: 52
         Y: 322
         WIDTH: 55
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 11
-        FONT_COLOR: 241, 250, 140
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
         ALIGN: left
       GRAPH:
-        SHOW: True
-        X: 160
-        Y: 325
-        WIDTH: 142
-        HEIGHT: 8
-        BAR_COLOR: 241, 250, 140
+        SHOW: true
+        X: 178
+        Y: 328
+        WIDTH: 120
+        HEIGHT: 6
+        BAR_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
       USED:
-        SHOW: False
+        SHOW: false
       FREE:
-        SHOW: False
+        SHOW: false
   WEATHER:
     INTERVAL: 300
+    TEMPERATURE:
+      TEXT:
+        SHOW: true
+        SHOW_UNIT: false
+        X: 160
+        Y: 42
+        WIDTH: 160
+        HEIGHT: 42
+        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT_SIZE: 38
+        FONT_COLOR: 0, 240, 255
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: mt
+        ALIGN: center
     TEMPERATURE_FELT:
       TEXT:
-        SHOW: True
-        SHOW_UNIT: False
+        SHOW: true
+        SHOW_UNIT: false
         X: 80
         Y: 102
         WIDTH: 100
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 14
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     HUMIDITY:
       TEXT:
-        SHOW: True
-        SHOW_UNIT: False
+        SHOW: true
+        SHOW_UNIT: false
         X: 240
         Y: 102
         WIDTH: 100
         HEIGHT: 18
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 14
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 59, 130, 246
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
@@ -445,12 +436,12 @@ STATS:
     INTERVAL: 60
     DAY:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 160
         Y: 8
         FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
         FONT_SIZE: 9
-        FONT_COLOR: 189, 147, 249
+        FONT_COLOR: 139, 155, 180
         BACKGROUND_IMAGE: background.png
         WIDTH: 120
         HEIGHT: 16
@@ -458,161 +449,175 @@ STATS:
         ALIGN: center
     HOUR:
       TEXT:
-        SHOW: False
+        SHOW: false
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
   CUSTOM:
     INTERVAL: 3
     MideaACOutdoorTemp:
       TEXT:
-        SHOW: True
-        SHOW_UNIT: False
+        SHOW: false
+        SHOW_UNIT: false
         X: 160
         Y: 42
         WIDTH: 160
         HEIGHT: 42
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 38
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     MideaACIndoorTemp:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 160
         Y: 366
         WIDTH: 160
         HEIGHT: 38
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 34
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     MideaACMode:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 80
         Y: 418
         WIDTH: 120
         HEIGHT: 18
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 13
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     MideaACFanSpeed:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 240
         Y: 418
         WIDTH: 120
         HEIGHT: 18
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 13
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 139, 155, 180
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     MideaACRealTimePower:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 80
-        Y: 442
+        Y: 450
         WIDTH: 120
         HEIGHT: 18
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 13
-        FONT_COLOR: 241, 250, 140
+        FONT_COLOR: 245, 158, 11
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     MideaACTotalEnergy:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 240
-        Y: 442
+        Y: 450
         WIDTH: 120
         HEIGHT: 18
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 13
-        FONT_COLOR: 139, 233, 253
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     SolarGeneration:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 80
         Y: 168
         WIDTH: 120
         HEIGHT: 20
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 16
-        FONT_COLOR: 241, 250, 140
+        FONT_COLOR: 245, 158, 11
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     SolarConsumption:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 240
         Y: 168
         WIDTH: 120
         HEIGHT: 20
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 16
-        FONT_COLOR: 80, 250, 123
+        FONT_COLOR: 16, 185, 129
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     SolarSurplus:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 80
         Y: 212
         WIDTH: 120
         HEIGHT: 18
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 14
-        FONT_COLOR: 241, 250, 140
+        FONT_COLOR: 16, 185, 129
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     SolarGenerationToday:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 240
         Y: 212
         WIDTH: 120
         HEIGHT: 18
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 14
-        FONT_COLOR: 80, 250, 123
+        FONT_COLOR: 240, 246, 252
         BACKGROUND_IMAGE: background.png
         ANCHOR: mt
         ALIGN: center
     MediaNowPlaying:
       TEXT:
-        SHOW: True
-        X: 160
+        SHOW: true
+        X: 16
         Y: 467
-        WIDTH: 290
+        WIDTH: 205
         HEIGHT: 12
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 9
-        FONT_COLOR: 255, 121, 198
+        FONT_COLOR: 0, 240, 255
         BACKGROUND_IMAGE: background.png
-        ANCHOR: mt
-        ALIGN: center
+        ANCHOR: lt
+        ALIGN: left
+    MediaProgress:
+      TEXT:
+        SHOW: true
+        X: 304
+        Y: 467
+        WIDTH: 85
+        HEIGHT: 12
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 8
+        FONT_COLOR: 139, 155, 180
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: rt
+        ALIGN: right
     NetworkPing:
       TEXT:
-        SHOW: True
+        SHOW: true
         X: 268
         Y: 8
         WIDTH: 45
         HEIGHT: 16
-        FONT: jetbrains-mono/JetBrainsMono-Bold.ttf
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 9
-        FONT_COLOR: 80, 250, 123
+        FONT_COLOR: 16, 185, 129
         BACKGROUND_IMAGE: background.png

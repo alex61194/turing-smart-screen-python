@@ -86,6 +86,8 @@ external/LibreHardwareMonitor/LibreHardwareMonitorLib.sys
 *_credentials.json
 *.pem
 WEB_TOKEN.txt
+github_token.txt
+*token*.txt
 lights_config.json
 ga_service_account.json
 devices.json
@@ -178,3 +180,11 @@ phone_screen.png
 # Home Assistant local instance & venvs
 ha_venv/
 homeassistant/
+
+# Runtime caches and scratch scripts
+res/cache/
+extracted_dashboard_script.js
+test_node_eval.js
+assemble_perfect_dashboard.py
+create_dashboard_themes.py
+

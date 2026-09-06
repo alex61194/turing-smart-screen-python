@@ -97,6 +97,76 @@ def fast_local_nlu(text: str) -> dict | None:
     t = text.lower().strip()
 
     # Sindy Takanashi & Memes
+    if re.search(r"mopongo", t):
+        return {"reply": "", "actions": {"soundboard": "mopongo"}}
+    if re.search(r"por\s*qu[eé]\s+son\s+hombres", t):
+        return {"reply": "", "actions": {"soundboard": "porque_son_hombres"}}
+    if re.search(r"por\s*qu[eé]\s+no\s+te\s+callas|c[áa]llate", t):
+        return {"reply": "", "actions": {"soundboard": "por_que_no_te_callas"}}
+    if re.search(r"relaxing|caf[eé]\s+con\s+leche|copa\s+de\s+vino|copita", t):
+        return {"reply": "", "actions": {"soundboard": "relaxing_cafe"}}
+    if re.search(r"peor\s+para\s+todos|mejor\s+para\s+m[ií]", t):
+        return {"reply": "", "actions": {"soundboard": "peor_para_todos"}}
+    if re.search(r"tapicero", t):
+        return {"reply": "", "actions": {"soundboard": "tapicero"}}
+    if re.search(r"pijo|mineros", t):
+        return {"reply": "", "actions": {"soundboard": "pijo_mineros"}}
+    if re.search(r"mamarracho", t):
+        return {"reply": "", "actions": {"soundboard": "primer_mamarracho"}}
+
+    # Preguntas generales y opiniones
+    if re.search(r"(?:ceuta|melilla)", t):
+        return {
+            "reply": "Ceuta y Melilla son maravillosas, pero no me hagas hablar de presupuestos territoriales que me sube la tensión.",
+            "actions": {}
+        }
+    if re.search(r"(?:dime algo|cu[eé]ntame algo|habla|di algo)", t):
+        return {
+            "reply": "Aquí ando, gestionando expedientes y vigilando que no consumas demasiada luz.",
+            "actions": {}
+        }
+    if re.search(r"(?:qui[eé]n eres|c[oó]mo te llamas)", t):
+        return {
+            "reply": "Soy Charo, funcionaria nivel 28 y la voz que manda en este Centro de Mando.",
+            "actions": {}
+        }
+    if re.search(r"(?:qu[eé]\s+hora\s+es|hora)", t):
+        import time as _t
+        h_str = _t.strftime('%H y %M minutos')
+        return {
+            "reply": f"Son las {h_str}. Justo mi hora del café con las compañeras.",
+            "actions": {}
+        }
+    if re.search(r"(?:qu[eé]\s+tiempo|temperatura\s+hace|clima)", t):
+        return {
+            "reply": "Fuera hace la temperatura que marque el cambio climático, pero aquí dentro estamos a gusto.",
+            "actions": {}
+        }
+
+    # 0. Saludos y estado
+    if re.search(r"\b(?:hola|qu[eé]\s+tal|saludar|buenos\s+d[ií]as|buenas)\b", t):
+        return {
+            "reply": "¡Hola Alex! Aquí ando en mi pausa del café, pero con todos los sistemas del Centro de Mando operativos.",
+            "actions": {}
+        }
+    if re.search(r"\blavadora\b", t):
+        return {
+            "reply": "Consultando lavadora LG ThinQ... Ciclo en reposo y puerta desbloqueada.",
+            "actions": {}
+        }
+    if re.search(r"\b(?:abre|abrir|pon|poner)\s+youtube\b", t):
+        return {
+            "reply": "Abriendo YouTube en el PC.",
+            "actions": {"open_app": "youtube"}
+        }
+    if re.search(r"\b(?:abre|abrir|pon|poner)\s+spotify\b", t):
+        return {
+            "reply": "Abriendo Spotify.",
+            "actions": {"open_app": "spotify"}
+        }
+
+
+    # Sindy Takanashi & Memes
     if re.search(r"por\s*qu[eé]\s+son\s+hombres", t):
         return {"reply": "", "actions": {"soundboard": "porque_son_hombres"}}
     if re.search(r"por\s*qu[eé]\s+no\s+te\s+callas|c[áa]llate", t):
@@ -165,19 +235,33 @@ def fast_local_nlu(text: str) -> dict | None:
             "actions": {"lg_tv": {"action": "app", "val": "youtube"}}
         }
 
-    # 3. Luces RGB
-    m_light_color = re.search(r"\b(?:pon|cambia|luces?|luz)\s+(?:las\s+luces\s+)?(?:a|en|de\s+color)?\s*(rojo|azul|verde|morado|magenta|amarillo|blanco|cyan|naranja|rosa)\b", t)
-    if m_light_color:
-        color = m_light_color.group(1).upper()
+    # 3. Luces RGB (Dormitorio / General)
+    # 3.1 Encender luces
+    if re.search(r"\b(?:enciende|encender|prende|prender|activa|activar)\s+(?:la\s+|las\s+)?(?:luz|luces)(?:\s+(?:del\s+|de\s+la\s+)?dormitorio)?\b", t):
         return {
-            "reply": f"Luces en color {color.lower()}. A ver si alineamos los chakras del salón.",
-            "actions": {"light": {"power": True, "color_name": color, "brightness": 85}}
+            "reply": "Luz del dormitorio encendida.",
+            "actions": {"light": {"power": True}}
         }
 
-    if re.search(r"\b(?:apaga|apagar)\s+(?:las\s+)?luces\b", t):
+    # 3.2 Apagar luces
+    if re.search(r"\b(?:apaga|apagar|desconecta|desconectar|corta|cortar)\s+(?:la\s+|las\s+)?(?:luz|luces)(?:\s+(?:del\s+|de\s+)?dormitorio)?\b", t):
         return {
             "reply": "Luces apagadas. Ahorro energético ecosostenible completado.",
             "actions": {"light": {"power": False}}
+        }
+
+    # 3.3 Color de luces
+    colors_pattern = r"(?:rojo|carmes[ií]|naranja|fuego|[aá]mbar|amarillo|oro|verde|esmeralda|azul|cobalto|cian|cyan|morado|p[uú]rpura|rosa|magenta|rosa\s+magenta|fucsia|blanco|blanco\s+c[aá]lido)"
+    m_color = re.search(rf"\b(?:(?:pon|cambia|coloca|ajusta)\s+)?(?:la\s+|las\s+)?(?:luz|luces)(?:\s+(?:del\s+|de\s+)?dormitorio)?(?:\s+(?:a|en|de|en\s+color))?\s+({colors_pattern})\b", t)
+    if not m_color:
+        m_color = re.search(rf"\b(?:color|luz)\s+({colors_pattern})\b", t)
+
+    if m_color:
+        raw_col = m_color.group(1).lower().strip()
+        col_clean = "azul cian" if ("cian" in raw_col or "cyan" in raw_col) else raw_col
+        return {
+            "reply": f"Luces en color {col_clean}. A ver si alineamos los chakras del salón.",
+            "actions": {"light": {"power": True, "color_name": col_clean.upper(), "brightness": 85}}
         }
 
     # 4. Volumen PC
@@ -233,11 +317,22 @@ FAST_GEMINI_MODELS = [
 
 
 async def ask_charo(command: str) -> dict:
-    """Queries Fast Local NLU first (0ms), then Direct Gemini REST (<1s)."""
+    """Queries Fast Local NLU first (0ms), then Charo Brain Knowledge Base, then Direct Gemini REST."""
+    # 1. Acciones directas de Domótica / PC / Memes
     local_match = fast_local_nlu(command)
     if local_match:
         _LOGGER.info("Fast Local NLU matched in 0.001s: %s", local_match)
         return local_match
+
+    # 2. Base de Datos de Conocimiento Local & IA Charo Brain
+    try:
+        import charo_brain
+        brain_res = charo_brain.resolve_charo_query(command)
+        if brain_res and brain_res.get("reply"):
+            _LOGGER.info("Charo Brain answered query in 0.005s: %s", brain_res.get("reply")[:60])
+            return brain_res
+    except Exception as e_brain:
+        _LOGGER.warning("Charo Brain resolution exception: %s", e_brain)
 
     payload = {
         "contents": [

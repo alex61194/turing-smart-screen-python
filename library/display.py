@@ -18,6 +18,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import os
 from library import config
 from library.lcd.lcd_comm import Orientation
 from library.lcd.lcd_comm_rev_a import LcdCommRevA
@@ -133,28 +134,73 @@ class Display:
         self.lcd.SetOrientation(_get_theme_orientation())
 
     def turn_on(self):
+        # Restore orientation in case display lost state
+        try:
+            self.lcd.SetOrientation(_get_theme_orientation())
+        except Exception:
+            pass
+
         # Turn screen on in case it was turned off previously
-        self.lcd.ScreenOn()
+        try:
+            self.lcd.ScreenOn()
+        except Exception as e:
+            logger.debug(f"Error calling ScreenOn: {e}")
 
         # Set brightness
-        self.lcd.SetBrightness(config.CONFIG_DATA["display"]["BRIGHTNESS"])
+        try:
+            self.lcd.SetBrightness(config.CONFIG_DATA["display"]["BRIGHTNESS"])
+        except Exception as e:
+            logger.debug(f"Error setting brightness: {e}")
 
         # Set backplate RGB LED color (for supported HW only)
-        self.lcd.SetBackplateLedColor(config.THEME_DATA['display'].get("DISPLAY_RGB_LED", (255, 255, 255)))
+        try:
+            self.lcd.SetBackplateLedColor(config.THEME_DATA['display'].get("DISPLAY_RGB_LED", (255, 255, 255)))
+        except Exception:
+            pass
 
-    def turn_off(self):
-        # Turn screen off
-        self.lcd.ScreenOff()
+    def turn_off(self, bypass_queue: bool = False):
+        # 1. Turn off backplate RGB LED
+        try:
+            self.lcd.SetBackplateLedColor(led_color=(0, 0, 0))
+        except Exception:
+            pass
 
-        # Turn off backplate RGB LED
-        self.lcd.SetBackplateLedColor(led_color=(0, 0, 0))
+        # 2. Set brightness to 0 (crucial on Turing 3.5" Rev A to cut off hardware PWM backlight LEDs)
+        try:
+            import inspect
+            sig = inspect.signature(self.lcd.SetBrightness)
+            if "bypass_queue" in sig.parameters:
+                self.lcd.SetBrightness(0, bypass_queue=bypass_queue)
+            else:
+                self.lcd.SetBrightness(0)
+        except Exception as e:
+            logger.debug(f"Error setting brightness to 0 in turn_off: {e}")
+
+        # 3. Turn screen off (sleep LCD controller)
+        try:
+            import inspect
+            sig = inspect.signature(self.lcd.ScreenOff)
+            if "bypass_queue" in sig.parameters:
+                self.lcd.ScreenOff(bypass_queue=bypass_queue)
+            else:
+                self.lcd.ScreenOff()
+        except Exception as e:
+            logger.debug(f"Error turning screen off in turn_off: {e}")
+
+        # 4. Flush serial buffer so commands are dispatched immediately
+        try:
+            if hasattr(self.lcd, 'lcd_serial') and self.lcd.lcd_serial:
+                self.lcd.lcd_serial.flush()
+        except Exception:
+            pass
 
     def display_static_images(self):
         if config.THEME_DATA.get('static_images', False):
             for image in config.THEME_DATA['static_images']:
                 logger.debug(f"Drawing Image: {image}")
+                sub_path = config.THEME_DATA['static_images'][image].get("PATH", "background.png") or "background.png"
                 self.lcd.DisplayBitmap(
-                    bitmap_path=config.THEME_DATA['PATH'] + config.THEME_DATA['static_images'][image].get("PATH"),
+                    bitmap_path=os.path.join(config.THEME_DATA['PATH'], sub_path),
                     x=config.THEME_DATA['static_images'][image].get("X", 0),
                     y=config.THEME_DATA['static_images'][image].get("Y", 0),
                     width=config.THEME_DATA['static_images'][image].get("WIDTH", 0),

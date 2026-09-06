@@ -112,6 +112,8 @@ def display_themed_value(theme_data, value, min_size=0, unit='', font_color=None
     text = f"{{:>{min_size}}}".format(value)
     if theme_data.get("SHOW_UNIT", True) and unit and not str(value).endswith(str(unit)):
         text += str(unit)
+    if not text:
+        text = " "
 
     if font_color is None:
         font_color = theme_data.get("FONT_COLOR", (0, 0, 0))
@@ -133,26 +135,28 @@ def display_themed_value(theme_data, value, min_size=0, unit='', font_color=None
 
 
 def display_themed_percent_value(theme_data, value):
+    min_size = theme_data.get("MIN_SIZE", 0)
     display_themed_value(
         theme_data=theme_data,
         value=int(value),
-        min_size=3,
+        min_size=min_size,
         unit="%"
     )
 
 
 def display_themed_temperature_value(theme_data, value, font_color=None):
-    if font_color is None and isinstance(value, (int, float)):
-        if value < 60:
-            font_color = (80, 250, 123)   # Green for cool/normal
-        elif value < 78:
-            font_color = (255, 184, 108)  # Orange for warm/high load
-        else:
-            font_color = (255, 85, 85)    # Red for critical thermal
+    if font_color is None:
+        font_color = theme_data.get('FONT_COLOR', (255, 255, 255))
+        if isinstance(value, (int, float)):
+            if value >= 83:
+                font_color = (239, 68, 68)   # Red for critical thermal (>83°C)
+            elif value >= 75:
+                font_color = (245, 158, 11)  # Amber for warning/high load (>75°C)
+    min_size = theme_data.get("MIN_SIZE", 0)
     display_themed_value(
         theme_data=theme_data,
         value=int(value),
-        min_size=3,
+        min_size=min_size,
         unit="°C",
         font_color=font_color
     )
@@ -167,14 +171,15 @@ def display_themed_progress_bar(theme_data, value):
         y=theme_data.get("Y", 0),
         width=theme_data.get("WIDTH", 0),
         height=theme_data.get("HEIGHT", 0),
-        value=int(value),
+        value=float(value),
         min_value=theme_data.get("MIN_VALUE", 0),
         max_value=theme_data.get("MAX_VALUE", 100),
         bar_color=theme_data.get("BAR_COLOR", (0, 0, 0)),
         bar_outline=theme_data.get("BAR_OUTLINE", False),
         background_color=theme_data.get("BACKGROUND_COLOR", (255, 255, 255)),
         background_image=get_theme_file_path(theme_data.get("BACKGROUND_IMAGE", None)),
-        reverse_direction=theme_data.get("REVERSE_DIRECTION", False)
+        reverse_direction=theme_data.get("REVERSE_DIRECTION", False),
+        style=theme_data.get("STYLE", None)
     )
 
 
@@ -520,30 +525,31 @@ class Gpu:
                             power_lg.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(power_lg, dict) else DEFAULT_HISTORY_SIZE)
 
         ################################ for backward compatibility only
-        gpu_mem_graph_data = theme_gpu_data['MEMORY']['GRAPH']
-        gpu_mem_radial_data = theme_gpu_data['MEMORY']['RADIAL']
-        if math.isnan(memory_percentage):
-            memory_percentage = 0
-            if gpu_mem_graph_data['SHOW'] or gpu_mem_radial_data['SHOW']:
-                logger.warning("Your GPU memory relative usage (%) is not supported yet")
-                gpu_mem_graph_data['SHOW'] = False
-                gpu_mem_radial_data['SHOW'] = False
+        if 'MEMORY' in theme_gpu_data and isinstance(theme_gpu_data['MEMORY'], dict):
+            gpu_mem_graph_data = theme_gpu_data['MEMORY'].get('GRAPH', {})
+            gpu_mem_radial_data = theme_gpu_data['MEMORY'].get('RADIAL', {})
+            if math.isnan(memory_percentage):
+                memory_percentage = 0
+                if gpu_mem_graph_data.get('SHOW', False) or gpu_mem_radial_data.get('SHOW', False):
+                    logger.warning("Your GPU memory relative usage (%) is not supported yet")
+                    gpu_mem_graph_data['SHOW'] = False
+                    gpu_mem_radial_data['SHOW'] = False
 
-        gpu_mem_text_data = theme_gpu_data['MEMORY']['TEXT']
-        if math.isnan(memory_used_mb):
-            memory_used_mb = 0
-            if gpu_mem_text_data['SHOW']:
-                logger.warning("Your GPU memory absolute usage (M) is not supported yet")
-                gpu_mem_text_data['SHOW'] = False
+            gpu_mem_text_data = theme_gpu_data['MEMORY'].get('TEXT', {})
+            if math.isnan(memory_used_mb):
+                memory_used_mb = 0
+                if gpu_mem_text_data.get('SHOW', False):
+                    logger.warning("Your GPU memory absolute usage (M) is not supported yet")
+                    gpu_mem_text_data['SHOW'] = False
 
-        display_themed_progress_bar(gpu_mem_graph_data, memory_percentage)
-        display_themed_percent_radial_bar(gpu_mem_radial_data, memory_percentage)
-        display_themed_value(
-            theme_data=gpu_mem_text_data,
-            value=int(memory_used_mb),
-            min_size=5,
-            unit=" M"
-        )
+            display_themed_progress_bar(gpu_mem_graph_data, memory_percentage)
+            display_themed_percent_radial_bar(gpu_mem_radial_data, memory_percentage)
+            display_themed_value(
+                theme_data=gpu_mem_text_data,
+                value=int(memory_used_mb),
+                min_size=5,
+                unit=" M"
+            )
         ################################ end of backward compatibility only
 
         # GPU usage (%)
@@ -791,53 +797,70 @@ class Memory:
 
     @classmethod
     def stats(cls, forced_refresh=False):
-        memory_stats_theme_data = config.THEME_DATA['STATS']['MEMORY']
+        memory_stats_theme_data = config.THEME_DATA.get('STATS', {}).get('MEMORY', {})
+        if not memory_stats_theme_data:
+            return
 
         swap_percent = sensors.Memory.swap_percent()
+        swap_cfg = memory_stats_theme_data.get('SWAP', {})
+        swap_lg = swap_cfg.get('LINE_GRAPH', {}) if isinstance(swap_cfg, dict) else {}
         save_last_value(swap_percent, cls.last_values_memory_swap,
-                        memory_stats_theme_data['SWAP']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        swap_lg.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(swap_lg, dict) else DEFAULT_HISTORY_SIZE)
 
         need_refresh = True
         if not math.isnan(cls.last_values_memory_swap[-2]):
             if int(swap_percent) == int(cls.last_values_memory_swap[-2]):
                 need_refresh = False
         if need_refresh or forced_refresh:
-            display_themed_progress_bar(memory_stats_theme_data['SWAP']['GRAPH'], swap_percent)
-            display_themed_percent_radial_bar(memory_stats_theme_data['SWAP']['RADIAL'], swap_percent)
-        display_themed_line_graph(memory_stats_theme_data['SWAP']['LINE_GRAPH'], cls.last_values_memory_swap)
+            if isinstance(swap_cfg, dict):
+                display_themed_progress_bar(swap_cfg.get('GRAPH', {}), swap_percent)
+                display_themed_percent_radial_bar(swap_cfg.get('RADIAL', {}), swap_percent)
+        display_themed_line_graph(swap_lg, cls.last_values_memory_swap)
+
+        # Support both VIRTUAL and PERCENTAGE schema structures seamlessly
+        v_data = memory_stats_theme_data.get('VIRTUAL', {})
+        p_data = memory_stats_theme_data.get('PERCENTAGE', {})
+
+        graph_theme = v_data.get('GRAPH', {}) if v_data.get('GRAPH', {}).get('SHOW') else p_data.get('GRAPH', v_data.get('GRAPH', {}))
+        radial_theme = v_data.get('RADIAL', {}) if v_data.get('RADIAL', {}).get('SHOW') else p_data.get('RADIAL', v_data.get('RADIAL', {}))
+        percent_text_theme = v_data.get('PERCENT_TEXT', {}) if v_data.get('PERCENT_TEXT', {}).get('SHOW') else (p_data.get('PERCENT_TEXT', {}) if p_data.get('PERCENT_TEXT', {}).get('SHOW') else p_data.get('TEXT', v_data.get('PERCENT_TEXT', {})))
+        lg_theme = v_data.get('LINE_GRAPH', {}) if v_data.get('LINE_GRAPH', {}).get('SHOW') else p_data.get('LINE_GRAPH', v_data.get('LINE_GRAPH', {}))
 
         virtual_percent = sensors.Memory.virtual_percent()
         save_last_value(virtual_percent, cls.last_values_memory_virtual,
-                        memory_stats_theme_data['VIRTUAL']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        lg_theme.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(lg_theme, dict) else DEFAULT_HISTORY_SIZE)
 
         need_refresh = True
         if not math.isnan(cls.last_values_memory_virtual[-2]):
             if int(virtual_percent) == int(cls.last_values_memory_virtual[-2]):
                 need_refresh = False
         if need_refresh or forced_refresh:
-            display_themed_progress_bar(memory_stats_theme_data['VIRTUAL']['GRAPH'], virtual_percent)
-            display_themed_percent_radial_bar(memory_stats_theme_data['VIRTUAL']['RADIAL'], virtual_percent)
-            display_themed_percent_value(memory_stats_theme_data['VIRTUAL']['PERCENT_TEXT'], virtual_percent)
-        display_themed_line_graph(memory_stats_theme_data['VIRTUAL']['LINE_GRAPH'], cls.last_values_memory_virtual)
+            display_themed_progress_bar(graph_theme, virtual_percent)
+            display_themed_percent_radial_bar(radial_theme, virtual_percent)
+            display_themed_percent_value(percent_text_theme, virtual_percent)
+        display_themed_line_graph(lg_theme, cls.last_values_memory_virtual)
 
-        display_themed_value(
-            theme_data=memory_stats_theme_data['VIRTUAL']['USED'],
-            value=int(sensors.Memory.virtual_used() / 1024 ** 2),
-            min_size=5,
-            unit=" M"
-        )
-        display_themed_value(
-            theme_data=memory_stats_theme_data['VIRTUAL']['FREE'],
-            value=int(sensors.Memory.virtual_free() / 1024 ** 2),
-            min_size=5,
-            unit=" M"
-        )
-        display_themed_value(
-            theme_data=memory_stats_theme_data['VIRTUAL']['TOTAL'],
-            value=int((sensors.Memory.virtual_free() + sensors.Memory.virtual_used()) / 1024 ** 2),
-            min_size=5,
-            unit=" M"
-        )
+        if 'USED' in v_data:
+            display_themed_value(
+                theme_data=v_data['USED'],
+                value=int(sensors.Memory.virtual_used() / 1024 ** 2),
+                min_size=5,
+                unit=" M"
+            )
+        if 'FREE' in v_data:
+            display_themed_value(
+                theme_data=v_data['FREE'],
+                value=int(sensors.Memory.virtual_free() / 1024 ** 2),
+                min_size=5,
+                unit=" M"
+            )
+        if 'TOTAL' in v_data:
+            display_themed_value(
+                theme_data=v_data['TOTAL'],
+                value=int((sensors.Memory.virtual_free() + sensors.Memory.virtual_used()) / 1024 ** 2),
+                min_size=5,
+                unit=" M"
+            )
 
 
 class Disk:
@@ -848,40 +871,54 @@ class Disk:
         used = sensors.Disk.disk_used()
         free = sensors.Disk.disk_free()
 
-        disk_theme_data = config.THEME_DATA['STATS']['DISK']
+        disk_theme_data = config.THEME_DATA.get('STATS', {}).get('DISK', {})
+        if not disk_theme_data:
+            return
+
+        # Support both USED and PERCENTAGE schema structures seamlessly
+        u_data = disk_theme_data.get('USED', {})
+        p_data = disk_theme_data.get('PERCENTAGE', {})
+
+        graph_theme = u_data.get('GRAPH', {}) if u_data.get('GRAPH', {}).get('SHOW') else p_data.get('GRAPH', u_data.get('GRAPH', {}))
+        radial_theme = u_data.get('RADIAL', {}) if u_data.get('RADIAL', {}).get('SHOW') else p_data.get('RADIAL', u_data.get('RADIAL', {}))
+        percent_text_theme = u_data.get('PERCENT_TEXT', {}) if u_data.get('PERCENT_TEXT', {}).get('SHOW') else (p_data.get('PERCENT_TEXT', {}) if p_data.get('PERCENT_TEXT', {}).get('SHOW') else p_data.get('TEXT', u_data.get('PERCENT_TEXT', {})))
+        lg_theme = u_data.get('LINE_GRAPH', {}) if u_data.get('LINE_GRAPH', {}).get('SHOW') else p_data.get('LINE_GRAPH', u_data.get('LINE_GRAPH', {}))
 
         disk_usage_percent = sensors.Disk.disk_usage_percent()
         save_last_value(disk_usage_percent, cls.last_values_disk_usage,
-                        disk_theme_data['USED']['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+                        lg_theme.get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE) if isinstance(lg_theme, dict) else DEFAULT_HISTORY_SIZE)
 
         need_refresh = True
         if not math.isnan(cls.last_values_disk_usage[-2]):
             if int(disk_usage_percent) == int(cls.last_values_disk_usage[-2]):
                 need_refresh = False
         if need_refresh or forced_refresh:
-            display_themed_progress_bar(disk_theme_data['USED']['GRAPH'], disk_usage_percent)
-            display_themed_percent_radial_bar(disk_theme_data['USED']['RADIAL'], disk_usage_percent)
-            display_themed_percent_value(disk_theme_data['USED']['PERCENT_TEXT'], disk_usage_percent)
-        display_themed_line_graph(disk_theme_data['USED']['LINE_GRAPH'], cls.last_values_disk_usage)
+            display_themed_progress_bar(graph_theme, disk_usage_percent)
+            display_themed_percent_radial_bar(radial_theme, disk_usage_percent)
+            display_themed_percent_value(percent_text_theme, disk_usage_percent)
+        display_themed_line_graph(lg_theme, cls.last_values_disk_usage)
 
-        display_themed_value(
-            theme_data=disk_theme_data['USED']['TEXT'],
-            value=int(used / 1000000000),
-            min_size=5,
-            unit=" G"
-        )
-        display_themed_value(
-            theme_data=disk_theme_data['TOTAL']['TEXT'],
-            value=int((free + used) / 1000000000),
-            min_size=5,
-            unit=" G"
-        )
-        display_themed_value(
-            theme_data=disk_theme_data['FREE']['TEXT'],
-            value=int(free / 1000000000),
-            min_size=5,
-            unit=" G"
-        )
+        if 'TEXT' in u_data:
+            display_themed_value(
+                theme_data=u_data['TEXT'],
+                value=int(used / 1000000000),
+                min_size=5,
+                unit=" G"
+            )
+        if 'TOTAL' in disk_theme_data and 'TEXT' in disk_theme_data['TOTAL']:
+            display_themed_value(
+                theme_data=disk_theme_data['TOTAL']['TEXT'],
+                value=int((free + used) / 1000000000),
+                min_size=5,
+                unit=" G"
+            )
+        if 'FREE' in disk_theme_data and 'TEXT' in disk_theme_data['FREE']:
+            display_themed_value(
+                theme_data=disk_theme_data['FREE']['TEXT'],
+                value=int(free / 1000000000),
+                min_size=5,
+                unit=" G"
+            )
 
 
 class Net:
@@ -979,33 +1016,51 @@ class Date:
 class SystemUptime:
     @staticmethod
     def stats():
+        systemuptime_theme_data = config.THEME_DATA.get('STATS', {}).get('UPTIME', {})
+        if not systemuptime_theme_data:
+            return
+
         if HW_SENSORS == "STATIC":
             # For static sensors, use predefined uptime
             uptimesec = 4294036
         else:
             uptimesec = int(uptime())
 
-        uptimeformatted = str(datetime.timedelta(seconds=uptimesec))
+        systemuptime_sec_theme_data = systemuptime_theme_data.get('SECONDS', {}).get('TEXT', {})
+        if systemuptime_sec_theme_data:
+            display_themed_value(
+                theme_data=systemuptime_sec_theme_data,
+                value=uptimesec
+            )
 
-        systemuptime_theme_data = config.THEME_DATA['STATS']['UPTIME']
-
-        systemuptime_sec_theme_data = systemuptime_theme_data['SECONDS']['TEXT']
-        display_themed_value(
-            theme_data=systemuptime_sec_theme_data,
-            value=uptimesec
-        )
-
-        systemuptime_formatted_theme_data = systemuptime_theme_data['FORMATTED']['TEXT']
-        display_themed_value(
-            theme_data=systemuptime_formatted_theme_data,
-            value=uptimeformatted
-        )
+        systemuptime_formatted_theme_data = systemuptime_theme_data.get('FORMATTED', {}).get('TEXT', {})
+        if systemuptime_formatted_theme_data:
+            uptimeformatted = str(datetime.timedelta(seconds=uptimesec))
+            display_themed_value(
+                theme_data=systemuptime_formatted_theme_data,
+                value=uptimeformatted
+            )
 
 
 class Custom:
-    @staticmethod
-    def stats():
-        for custom_stat in config.THEME_DATA['STATS']['CUSTOM']:
+    _last_custom_images = {}
+    _last_custom_texts = {}
+    _last_custom_colors = {}
+    _last_custom_graphs = {}
+
+    @classmethod
+    def clear_cache(cls):
+        cls._last_custom_images.clear()
+        cls._last_custom_texts.clear()
+        cls._last_custom_colors.clear()
+        cls._last_custom_graphs.clear()
+
+    @classmethod
+    def stats(cls, forced_refresh=False):
+        if forced_refresh:
+            cls.clear_cache()
+        custom_dict = config.THEME_DATA.get('STATS', {}).get('CUSTOM', {})
+        for custom_stat in custom_dict:
             if custom_stat != "INTERVAL":
 
                 # Load the custom sensor class from sensors_custom.py based on the class name
@@ -1017,53 +1072,24 @@ class Custom:
                 except Exception as e:
                     logger.error(
                         "Error loading custom sensor class " + str(custom_stat) + " from sensors_custom.py : " + str(e))
-                    return
+                    continue
 
                 if string_value is None:
                     string_value = str(numeric_value)
 
                 # Display text
-                custom_theme = config.THEME_DATA['STATS']['CUSTOM'].get(custom_stat, {})
+                custom_theme = custom_dict.get(custom_stat, {})
                 theme_data = custom_theme.get("TEXT", None)
                 if theme_data is not None and string_value is not None:
-                    # Color condicional y etiquetas dinamicas
+                    # Color condicional segun estado
                     override_color = None
-                    if custom_stat == "MideaACPower" and numeric_value == 0.0:
-                        override_color = (255, 50, 50)
-                    elif custom_stat == "MideaACMode":
-                        # Color por modo: Frio=Cian, Calor=Naranja, Off/Auto=Purpura
+                    if custom_stat == "MideaACMode":
                         if numeric_value == 2.0:  # FRIO
                             override_color = (139, 233, 253)
                         elif numeric_value == 4.0:  # CALOR
                             override_color = (255, 184, 108)
                         elif numeric_value == 3.0:  # SECO
                             override_color = (241, 250, 140)
-                    elif custom_stat == "SolarSurplus":
-                        # Alternar etiqueta AHORRO (verde) / GASTO (naranja/rojo)
-                        surplus_lbl = config.THEME_DATA['static_text'].get('SURPLUS_LABEL', {})
-                        if surplus_lbl and numeric_value is not None:
-                            if numeric_value < 0:
-                                override_color = (255, 184, 108)  # Naranja/Rojo importando de red
-                                label_text = "GASTO"
-                            else:
-                                override_color = (80, 250, 123)   # Verde inyectando a red
-                                label_text = "AHORRO"
-                            display.lcd.DisplayText(
-                                text=label_text,
-                                x=surplus_lbl.get("X", 0),
-                                y=surplus_lbl.get("Y", 0),
-                                width=surplus_lbl.get("WIDTH", 0),
-                                height=surplus_lbl.get("HEIGHT", 0),
-                                font=config.FONTS_DIR + surplus_lbl.get("FONT",
-                                                                       "jetbrains-mono/JetBrainsMono-Bold.ttf"),
-                                font_size=surplus_lbl.get("FONT_SIZE", 8),
-                                font_color=surplus_lbl.get("FONT_COLOR", (98, 114, 164)),
-                                background_color=surplus_lbl.get("BACKGROUND_COLOR", (255, 255, 255)),
-                                background_image=get_theme_file_path(
-                                    surplus_lbl.get("BACKGROUND_IMAGE", None)),
-                                align=surplus_lbl.get("ALIGN", "left"),
-                                anchor=surplus_lbl.get("ANCHOR", "lt"),
-                            )
                     elif custom_stat == "NetworkPing":
                         if numeric_value and numeric_value > 0:
                             if numeric_value < 35:
@@ -1077,42 +1103,34 @@ class Custom:
                             override_color = (139, 233, 253)      # Cian neón cuando hay música
                         else:
                             override_color = (98, 114, 164)       # Gris tenue cuando no hay música
-                    elif custom_stat == "SolarMoney":
-                        # Alternar AHORRO/GASTO segun excedente
-                        money_lbl = config.THEME_DATA['static_text'].get('MONEY_LABEL', {})
-                        if money_lbl and numeric_value is not None:
-                            if numeric_value < 0:
-                                override_color = (255, 50, 50)
-                                label_text = "GASTO"
-                                label_color = money_lbl.get("FONT_COLOR", (98, 114, 164))
-                            else:
-                                label_text = "AHORRO"
-                                label_color = money_lbl.get("FONT_COLOR", (98, 114, 164))
-                                override_color = None
-                            display.lcd.DisplayText(
-                                text=label_text,
-                                x=money_lbl.get("X", 0),
-                                y=money_lbl.get("Y", 0),
-                                width=money_lbl.get("WIDTH", 0),
-                                height=money_lbl.get("HEIGHT", 0),
-                                font=config.FONTS_DIR + money_lbl.get("FONT",
-                                                                       "roboto-mono/RobotoMono-Regular.ttf"),
-                                font_size=money_lbl.get("FONT_SIZE", 10),
-                                font_color=label_color,
-                                background_color=money_lbl.get("BACKGROUND_COLOR", (255, 255, 255)),
-                                background_image=get_theme_file_path(
-                                    money_lbl.get("BACKGROUND_IMAGE", None)),
-                                align=money_lbl.get("ALIGN", "left"),
-                                anchor=money_lbl.get("ANCHOR", "lt"),
-                            )
+                    elif custom_stat == "HardwareBottleneck":
+                        if numeric_value == 1.0:
+                            override_color = (0, 240, 255)        # GPU BOUND (Cian neón)
+                        elif numeric_value == 3.0:
+                            override_color = (245, 158, 11)       # CPU BOUND (Ámbar)
+                        else:
+                            override_color = (16, 185, 129)       # BALANCED (Verde esmeralda)
+                    elif custom_stat in ("MideaACFilterAlert", "MideaACFilterStatus"):
+                        if numeric_value == 1.0:
+                            override_color = (239, 68, 68)        # Rojo alerta de limpieza
+                        else:
+                            override_color = (16, 185, 129)       # Verde esmeralda OK
 
-                    display_themed_value(theme_data=theme_data, value=string_value,
-                                         font_color=override_color)
+                    prev_t = Custom._last_custom_texts.get(custom_stat)
+                    prev_c = Custom._last_custom_colors.get(custom_stat)
+                    if forced_refresh or prev_t != string_value or prev_c != override_color:
+                        Custom._last_custom_texts[custom_stat] = string_value
+                        Custom._last_custom_colors[custom_stat] = override_color
+                        display_themed_value(theme_data=theme_data, value=string_value,
+                                             font_color=override_color)
 
                 # Display graph from numeric value
                 theme_data = custom_theme.get("GRAPH", None)
                 if theme_data is not None and numeric_value is not None and not math.isnan(numeric_value):
-                    display_themed_progress_bar(theme_data=theme_data, value=numeric_value)
+                    prev_g = Custom._last_custom_graphs.get(custom_stat)
+                    if forced_refresh or prev_g is None or abs(numeric_value - prev_g) >= 0.15:
+                        Custom._last_custom_graphs[custom_stat] = numeric_value
+                        display_themed_progress_bar(theme_data=theme_data, value=numeric_value)
 
                 # Display radial from numeric and text value
                 theme_data = custom_theme.get("RADIAL", None)
@@ -1125,9 +1143,44 @@ class Custom:
                     )
 
                 # Display plot graph from histo values
-                theme_data = config.THEME_DATA['STATS']['CUSTOM'].get(custom_stat, {}).get("LINE_GRAPH", None)
+                theme_data = custom_theme.get("LINE_GRAPH", None)
                 if theme_data is not None and last_values is not None:
                     display_themed_line_graph(theme_data=theme_data, values=last_values)
+
+                # Display dynamic image (e.g. MediaAlbumArt)
+                theme_data = custom_theme.get("IMAGE", None)
+                if theme_data is not None and theme_data.get("SHOW", False):
+                    x = theme_data.get("X", 0)
+                    y = theme_data.get("Y", 0)
+                    w = theme_data.get("WIDTH", 0)
+                    h = theme_data.get("HEIGHT", 0)
+                    raw_path = string_value if (numeric_value and numeric_value > 0) else ""
+                    last_img = Custom._last_custom_images.get(custom_stat, None)
+                    if (raw_path != last_img) or forced_refresh:
+                        Custom._last_custom_images[custom_stat] = raw_path
+                        img_path = raw_path.split('?')[0] if raw_path else ""
+                        bg_name = theme_data.get("BACKGROUND_IMAGE", "background.png")
+                        bg_path = get_theme_file_path(bg_name)
+                        from PIL import Image
+                        has_art = False
+                        if img_path and os.path.exists(img_path):
+                            try:
+                                with Image.open(img_path) as src_art:
+                                    src_art.load()
+                                    art_img = src_art.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+                                    base = Image.new("RGBA", (w, h), (10, 15, 26, 255))
+                                    base.alpha_composite(art_img)
+                                    has_art = True
+                            except Exception as art_err:
+                                logger.debug(f"Error compositing image: {art_err}")
+                        if not has_art:
+                            if bg_path and os.path.exists(bg_path):
+                                with Image.open(bg_path) as bg_f:
+                                    bg_full = bg_f.convert("RGBA")
+                                    base = bg_full.crop((x, y, x + w, y + h))
+                            else:
+                                base = Image.new("RGBA", (w, h), (10, 14, 24, 255))
+                        display.lcd.DisplayPILImage(base.convert("RGB"), x=x, y=y, image_width=w, image_height=h)
 
 
 class Weather:
@@ -1135,28 +1188,31 @@ class Weather:
     def stats():
         WEATHER_UNITS = {'metric': '°C', 'imperial': '°F', 'standard': '°K'}
 
-        weather_theme_data = config.THEME_DATA['STATS'].get('WEATHER', {})
+        weather_theme_data = config.THEME_DATA.get('STATS', {}).get('WEATHER', {})
         wtemperature_theme_data = weather_theme_data.get('TEMPERATURE', {}).get('TEXT', {})
         wfelt_theme_data = weather_theme_data.get('TEMPERATURE_FELT', {}).get('TEXT', {})
         wupdatetime_theme_data = weather_theme_data.get('UPDATE_TIME', {}).get('TEXT', {})
         wdescription_theme_data = weather_theme_data.get('WEATHER_DESCRIPTION', {}).get('TEXT', {})
         whumidity_theme_data = weather_theme_data.get('HUMIDITY', {}).get('TEXT', {})
+        wicon_theme_data = weather_theme_data.get('ICON', {})
 
         activate = True if wtemperature_theme_data.get("SHOW") or wfelt_theme_data.get(
             "SHOW") or wupdatetime_theme_data.get("SHOW") or wdescription_theme_data.get(
-            "SHOW") or whumidity_theme_data.get("SHOW") else False
+            "SHOW") or whumidity_theme_data.get("SHOW") or wicon_theme_data.get("SHOW") else False
 
         if activate:
             temp = None
             feel = None
             time = None
             humidity = None
+            icon_code = None
             if HW_SENSORS in ["STATIC", "STUB"]:
                 temp = "17.5°C"
                 feel = "(17.2°C)"
                 desc = "Cloudy"
                 time = "@15:33"
                 humidity = "45%"
+                icon_code = "03d"
             else:
                 # API Parameters
                 lat = config.CONFIG_DATA['config'].get('WEATHER_LATITUDE', "")
@@ -1168,19 +1224,21 @@ class Weather:
                 if api_key:
                     url = f'https://api.openweathermap.org/data/3.0/onecall?lat={lat}&lon={lon}&exclude=minutely,hourly,daily,alerts&appid={api_key}&units={units}&lang={lang}'
                     try:
-                        response = requests.get(url)
+                        response = requests.get(url, timeout=5.0)
                         if response.status_code == 200:
                             data = response.json()
                             temp = f"{data['current']['temp']:.1f}{deg}"
                             feel = f"({data['current']['feels_like']:.1f}{deg})"
                             desc = data['current']['weather'][0]['description'].capitalize()
                             humidity = f"{data['current']['humidity']:.0f}%"
+                            try:
+                                icon_code = data['current']['weather'][0]['icon']
+                            except Exception:
+                                icon_code = "01d"
                             now = datetime.datetime.now()
                             time = f"@{now.hour:02d}:{now.minute:02d}"
                         else:
                             logger.error(f"Error {response.status_code} fetching OpenWeatherMap API:")
-                            # logger.error(f"Response content: {response.content}")
-                            # logger.error(response.text)
                             desc = response.json().get('message')
                     except Exception as e:
                         logger.error(f"Error fetching OpenWeatherMap API: {str(e)}")
@@ -1202,6 +1260,29 @@ class Weather:
             display_themed_value(theme_data=whumidity_theme_data, value=humidity)
             # Display Weather Description (or error message)
             display_themed_value(theme_data=wdescription_theme_data, value=desc)
+            # Display Weather Icon
+            if wicon_theme_data.get("SHOW", False) and icon_code:
+                try:
+                    base_dir = getattr(config, 'MAIN_DIRECTORY', '.')
+                    icon_path = os.path.join(base_dir, "res", "icons", "weather", f"{icon_code}.png")
+                    if os.path.exists(icon_path):
+                        x = wicon_theme_data.get("X", 0)
+                        y = wicon_theme_data.get("Y", 0)
+                        w = wicon_theme_data.get("WIDTH", 16)
+                        h = wicon_theme_data.get("HEIGHT", 16)
+                        bg_name = wicon_theme_data.get("BACKGROUND_IMAGE", "background.png")
+                        bg_path = get_theme_file_path(bg_name)
+                        from PIL import Image
+                        if bg_path and os.path.exists(bg_path):
+                            bg_full = Image.open(bg_path).convert("RGBA")
+                            base = bg_full.crop((x, y, x + w, y + h))
+                        else:
+                            base = Image.new("RGBA", (w, h), (10, 14, 24, 255))
+                        ico = Image.open(icon_path).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+                        base.alpha_composite(ico)
+                        display.lcd.DisplayPILImage(base.convert("RGB"), x=x, y=y, image_width=w, image_height=h)
+                except Exception as e:
+                    logger.debug(f"Error displaying weather icon: {e}")
 
 
 class Ping:
@@ -1240,3 +1321,50 @@ class Ping:
             min_size=6
         )
         display_themed_line_graph(theme_data.get('LINE_GRAPH', {}), cls.last_values_ping)
+
+
+def refresh_all(forced_refresh=True):
+    """Force immediate refresh and redrawing of all stats on screen.
+
+    Prevents stale/blank sensor areas when waking up from screen sleep,
+    resuming from Windows sleep, or switching themes.
+    """
+    stats_sec = config.THEME_DATA.get('STATS', {})
+    if not stats_sec:
+        return
+
+    try:
+        if 'CPU' in stats_sec:
+            CPU.percentage(forced_refresh=forced_refresh)
+            CPU.frequency(forced_refresh=forced_refresh)
+            CPU.temperature(forced_refresh=forced_refresh)
+            CPU.fan_speed(forced_refresh=forced_refresh)
+            CPU.power(forced_refresh=forced_refresh)
+        if 'GPU' in stats_sec:
+            Gpu.stats(forced_refresh=forced_refresh)
+        if 'MEMORY' in stats_sec:
+            Memory.stats(forced_refresh=forced_refresh)
+        if 'DISK' in stats_sec:
+            Disk.stats(forced_refresh=forced_refresh)
+        if 'CUSTOM' in stats_sec:
+            Custom.stats(forced_refresh=forced_refresh)
+        if 'WEATHER' in stats_sec:
+            Weather.stats()
+        if 'DATE' in stats_sec:
+            Date.stats()
+        if 'UPTIME' in stats_sec:
+            SystemUptime.stats()
+        if 'NET' in stats_sec:
+            Net.stats()
+        if 'PING' in stats_sec:
+            Ping.stats()
+    except Exception as e:
+        logger.debug(f"Error in stats.refresh_all: {e}")
+
+
+class Stats:
+    """Wrapper class for backwards compatibility."""
+    @staticmethod
+    def display_stats(forced_refresh=True):
+        refresh_all(forced_refresh=forced_refresh)
+

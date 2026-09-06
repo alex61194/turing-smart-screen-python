@@ -1,0 +1,325 @@
+---
+author: "ThaiRC / Antigravity (NEXUS_26 Authentic HUD with Solar & Midea)"
+
+display:
+  DISPLAY_SIZE: '3.5"'
+  DISPLAY_ORIENTATION: landscape
+  DISPLAY_RGB_LED: 168, 85, 247
+
+static_images:
+  BACKGROUND:
+    PATH: background.png
+    X: 0
+    Y: 0
+    WIDTH: 480
+    HEIGHT: 320
+
+STATS:
+  CPU:
+    PERCENTAGE:
+      INTERVAL: 1
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 46
+        Y: 60
+        WIDTH: 58
+        HEIGHT: 26
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 22
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+      LINE_GRAPH:
+        SHOW: True
+        X: 142
+        Y: 52
+        WIDTH: 88
+        HEIGHT: 34
+        LINE_COLOR: 192, 132, 252
+        LINE_WIDTH: 2
+        FILL: True
+        FILL_COLOR: 50, 20, 85
+        ANTIALIAS: True
+        AXIS: False
+        BACKGROUND_IMAGE: background.png
+
+    TEMPERATURE:
+      INTERVAL: 2
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 106
+        Y: 48
+        WIDTH: 40
+        HEIGHT: 16
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 12
+        FONT_COLOR: 192, 132, 252
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+  GPU:
+    PERCENTAGE:
+      INTERVAL: 1
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 46
+        Y: 108
+        WIDTH: 58
+        HEIGHT: 26
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 22
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+      LINE_GRAPH:
+        SHOW: True
+        X: 142
+        Y: 100
+        WIDTH: 88
+        HEIGHT: 34
+        LINE_COLOR: 192, 132, 252
+        LINE_WIDTH: 2
+        FILL: True
+        FILL_COLOR: 50, 20, 85
+        ANTIALIAS: True
+        AXIS: False
+        BACKGROUND_IMAGE: background.png
+
+    TEMPERATURE:
+      INTERVAL: 2
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 106
+        Y: 96
+        WIDTH: 40
+        HEIGHT: 16
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 12
+        FONT_COLOR: 192, 132, 252
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+  MEMORY:
+    PERCENTAGE:
+      INTERVAL: 1
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 46
+        Y: 156
+        WIDTH: 58
+        HEIGHT: 26
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 22
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+      GRAPH:
+        SHOW: True
+        X: 108
+        Y: 166
+        WIDTH: 122
+        HEIGHT: 9
+        STYLE: segmented_nexus
+        BACKGROUND_IMAGE: background.png
+
+  DISK:
+    INTERVAL: 5
+    PERCENTAGE:
+      INTERVAL: 5
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: True
+        X: 46
+        Y: 204
+        WIDTH: 58
+        HEIGHT: 26
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 22
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+      GRAPH:
+        SHOW: True
+        X: 108
+        Y: 214
+        WIDTH: 122
+        HEIGHT: 9
+        STYLE: segmented_nexus
+        BACKGROUND_IMAGE: background.png
+
+  DATE:
+    INTERVAL: 60
+    HOUR:
+      TEXT:
+        SHOW: True
+        X: 468
+        Y: 0
+        WIDTH: 90
+        HEIGHT: 32
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 30
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: rt
+        ALIGN: right
+    DAY:
+      TEXT:
+        SHOW: True
+        X: 468
+        Y: 30
+        WIDTH: 120
+        HEIGHT: 16
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 10
+        FONT_COLOR: 168, 85, 247
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: rt
+        ALIGN: right
+
+  NET:
+    INTERVAL: 2
+    DOWNLOAD:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 154
+        Y: 270
+        WIDTH: 45
+        HEIGHT: 18
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+    UPLOAD:
+      TEXT:
+        SHOW: True
+        SHOW_UNIT: False
+        X: 202
+        Y: 270
+        WIDTH: 45
+        HEIGHT: 18
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+  UPTIME:
+    INTERVAL: 30
+    TEXT:
+      SHOW: True
+      X: 294
+      Y: 272
+      WIDTH: 58
+      HEIGHT: 18
+      FONT: roboto/Roboto-Bold.ttf
+      FONT_SIZE: 13
+      FONT_COLOR: 255, 255, 255
+      BACKGROUND_IMAGE: background.png
+      ALIGN: left
+
+  CUSTOM:
+    INTERVAL: 2
+    # RAM usada / total
+    RamSummaryShort:
+      TEXT:
+        SHOW: True
+        X: 140
+        Y: 144
+        WIDTH: 90
+        HEIGHT: 16
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 11
+        FONT_COLOR: 192, 132, 252
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+    # SSD libre / total
+    DiskSummary:
+      TEXT:
+        SHOW: True
+        X: 140
+        Y: 192
+        WIDTH: 90
+        HEIGHT: 16
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 11
+        FONT_COLOR: 192, 132, 252
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+    # Centro de la esfera / Quantum Breathing Ring
+    SolarGeneration:
+      TEXT:
+        SHOW: True
+        X: 360
+        Y: 108
+        WIDTH: 140
+        HEIGHT: 36
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 28
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: mt
+        ALIGN: center
+
+    SolarSurplus:
+      TEXT:
+        SHOW: True
+        X: 360
+        Y: 146
+        WIDTH: 130
+        HEIGHT: 20
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 245, 158, 11
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: mt
+        ALIGN: center
+
+    # Columna 1 abajo: Solar en vivo y Hoy
+    SolarGenerationToday:
+      TEXT:
+        SHOW: True
+        X: 54
+        Y: 289
+        WIDTH: 52
+        HEIGHT: 14
+        FONT: roboto/Roboto-Regular.ttf
+        FONT_SIZE: 10
+        FONT_COLOR: 148, 163, 184
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+    # Columna 4 abajo: Aire Acondicionado Midea
+    MideaACMode:
+      TEXT:
+        SHOW: True
+        X: 398
+        Y: 271
+        WIDTH: 65
+        HEIGHT: 18
+        FONT: roboto/Roboto-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
+
+    MideaACIndoorTemp:
+      TEXT:
+        SHOW: True
+        X: 398
+        Y: 289
+        WIDTH: 65
+        HEIGHT: 14
+        FONT: roboto/Roboto-Regular.ttf
+        FONT_SIZE: 10
+        FONT_COLOR: 148, 163, 184
+        BACKGROUND_IMAGE: background.png
+        ALIGN: left
