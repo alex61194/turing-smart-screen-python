@@ -32,7 +32,10 @@ import library.stats as stats
 from library.log import logger
 
 STOPPING = False
-MAX_QUEUE_SIZE = 50
+_last_error_log = {}  # job -> ultimo aviso (time.monotonic)
+# This is a warning threshold, not a discard limit: individual queue items
+# may be fragments of the same LCD image and must stay in order.
+MAX_QUEUE_SIZE = 400
 
 
 def async_job(threadname=None):
@@ -53,7 +56,7 @@ def async_job(threadname=None):
     return decorator
 
 
-def _resolve_stat_interval(stat_name, default=1.0):
+def _resolve_stat_interval(stat_name, default=3.0):
     try:
         stats_data = config.THEME_DATA.get('STATS', {})
         sub = stats_data.get(stat_name, {})
@@ -61,9 +64,27 @@ def _resolve_stat_interval(stat_name, default=1.0):
             return default
         if "INTERVAL" in sub and sub["INTERVAL"] is not None and float(sub["INTERVAL"]) > 0:
             return float(sub["INTERVAL"])
-        for k in ["PERCENTAGE", "USED", "LOAD", "TEMPERATURE"]:
-            if k in sub and isinstance(sub[k], dict) and sub[k].get("INTERVAL") and float(sub[k]["INTERVAL"]) > 0:
-                return float(sub[k]["INTERVAL"])
+        for k in ["PERCENTAGE", "USED", "LOAD", "TEMPERATURE", "FREQUENCY", "FAN_SPEED", "POWER", "DAY", "HOUR", "TEXT", "LINE_GRAPH"]:
+            if k in sub and isinstance(sub[k], dict) and sub[k].get("INTERVAL"):
+                try:
+                    if float(sub[k]["INTERVAL"]) > 0:
+                        return float(sub[k]["INTERVAL"])
+                except (TypeError, ValueError):
+                    pass
+        return default
+    except Exception:
+        return default
+
+
+def _resolve_weather_interval(default=300.0):
+    try:
+        stats_data = config.THEME_DATA.get('STATS', {})
+        sub = stats_data.get('WEATHER', {})
+        if isinstance(sub, dict) and sub.get("INTERVAL"):
+            try:
+                return max(300.0, float(sub["INTERVAL"]))
+            except (TypeError, ValueError):
+                pass
         return default
     except Exception:
         return default
@@ -77,6 +98,8 @@ def schedule(interval):
 
         def periodic(scheduler, periodic_interval, action, actionargs=()):
             """ Wrap the scheduler with our periodic interval """
+            if STOPPING:
+                return
             sec = periodic_interval() if callable(periodic_interval) else periodic_interval
             if not STOPPING and sec > 0:
                 # If the program is not stopping: re-schedule the task for future execution
@@ -84,9 +107,15 @@ def schedule(interval):
                                 (scheduler, periodic_interval, action, actionargs))
             try:
                 with config.theme_lock:
-                    action(*actionargs)
+                    if not STOPPING:
+                        action(*actionargs)
             except Exception as e:
-                logger.debug(f"Scheduler action exception: {e}")
+                # Visible pero sin inundar el log: un mismo job como mucho una vez por minuto
+                name = getattr(action, "__qualname__", str(action))
+                now = time.monotonic()
+                if now - _last_error_log.get(name, 0.0) >= 60:
+                    _last_error_log[name] = now
+                    logger.warning(f"Scheduled job '{name}' failed, skipping this cycle: {e}")
 
         @wraps(func)
         def wrap(
@@ -112,98 +141,98 @@ def schedule(interval):
 
 
 @async_job("CPU_Percentage")
-@schedule(lambda: _resolve_stat_interval('CPU', default=1.0))
+@schedule(lambda: _resolve_stat_interval('CPU', default=3.0))
 def CPUPercentage():
     """ Refresh the CPU Percentage """
     stats.CPU.percentage()
 
 
 @async_job("CPU_Frequency")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS']['CPU']['FREQUENCY'].get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('CPU', default=3.0))
 def CPUFrequency():
     """ Refresh the CPU Frequency """
     stats.CPU.frequency()
 
 
 @async_job("CPU_Load")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS']['CPU'].get('LOAD', {}).get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('CPU', default=5.0))
 def CPULoad():
     """ Refresh the CPU Load """
     stats.CPU.load()
 
 
 @async_job("CPU_Temp")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS']['CPU']['TEMPERATURE'].get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('CPU', default=3.0))
 def CPUTemperature():
     """ Refresh the CPU Temperature """
     stats.CPU.temperature()
 
 
 @async_job("CPU_FanSpeed")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS']['CPU'].get('FAN_SPEED', {}).get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('CPU', default=5.0))
 def CPUFanSpeed():
     """ Refresh the CPU Fan Speed """
     stats.CPU.fan_speed()
 
 
 @async_job("CPU_Power")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS']['CPU'].get('POWER', {}).get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('CPU', default=3.0))
 def CPUPower():
     """ Refresh the CPU Power """
     stats.CPU.power()
 
 
 @async_job("GPU_Stats")
-@schedule(lambda: _resolve_stat_interval('GPU', default=1.0))
+@schedule(lambda: _resolve_stat_interval('GPU', default=3.0))
 def GpuStats():
     """ Refresh the GPU Stats """
     stats.Gpu.stats()
 
 
 @async_job("Memory_Stats")
-@schedule(lambda: _resolve_stat_interval('MEMORY', default=1.0))
+@schedule(lambda: _resolve_stat_interval('MEMORY', default=3.0))
 def MemoryStats():
     stats.Memory.stats()
 
 
 @async_job("Disk_Stats")
-@schedule(lambda: _resolve_stat_interval('DISK', default=2.0))
+@schedule(lambda: _resolve_stat_interval('DISK', default=5.0))
 def DiskStats():
     stats.Disk.stats()
 
 
 @async_job("Net_Stats")
-@schedule(lambda: _resolve_stat_interval('NET', default=1.0))
+@schedule(lambda: _resolve_stat_interval('NET', default=3.0))
 def NetStats():
     stats.Net.stats()
 
 
 @async_job("Date_Stats")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS'].get('DATE', {}).get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('DATE', default=3.0))
 def DateStats():
     stats.Date.stats()
 
 
 @async_job("SystemUptime_Stats")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS'].get('UPTIME', {}).get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('UPTIME', default=3.0))
 def SystemUptimeStats():
     stats.SystemUptime.stats()
 
 
 @async_job("Custom_Stats")
-@schedule(lambda: _resolve_stat_interval('CUSTOM', default=1.0))
+@schedule(lambda: _resolve_stat_interval('CUSTOM', default=3.0))
 def CustomStats():
     stats.Custom.stats()
 
 
 @async_job("Weather_Stats")
-@schedule(timedelta(seconds=max(300.0, config.THEME_DATA['STATS'].get('WEATHER', {}).get("INTERVAL", 0))).total_seconds())
+@schedule(lambda: _resolve_weather_interval(default=600.0))
 def WeatherStats():
     stats.Weather.stats()
 
 
 @async_job("Ping_Stats")
-@schedule(timedelta(seconds=config.THEME_DATA['STATS'].get('PING', {}).get("INTERVAL", 0)).total_seconds())
+@schedule(lambda: _resolve_stat_interval('PING', default=5.0))
 def PingStats():
     stats.Ping.stats()
 
@@ -212,34 +241,80 @@ def PingStats():
 def QueueHandler():
     """Immortal worker thread that processes serial commands to the LCD display."""
     logger.info("Serial QueueHandler worker started")
+    backlog_warned = False
     while not STOPPING:
         try:
-            f, args = config.update_queue.get(timeout=0.2)
-            if f:
-                try:
+            qsize = config.update_queue.qsize()
+            if qsize > MAX_QUEUE_SIZE and not backlog_warned:
+                logger.warning(f"Serial queue backlog ({qsize}); preserving complete LCD commands")
+                backlog_warned = True
+            elif qsize < MAX_QUEUE_SIZE // 2:
+                backlog_warned = False
+            item = config.update_queue.get(timeout=0.2)
+            try:
+                f, args = item
+                # Stop can be requested while get() is waiting or while the
+                # preceding command is running. Never execute leftover work.
+                if f and not STOPPING:
                     f(*args)
-                except Exception as call_err:
-                    logger.warning(f"Error executing queued LCD action: {call_err}")
-                finally:
-                    try:
-                        config.update_queue.task_done()
-                    except Exception:
-                        pass
+            except Exception as call_err:
+                logger.warning(f"Error executing queued LCD action: {call_err}")
+            finally:
+                config.update_queue.task_done()
         except queue.Empty:
             continue
         except Exception as q_err:
             logger.debug(f"QueueHandler loop notice: {q_err}")
             time.sleep(0.05)
 
-    # Empty remaining queue on clean shutdown
-    while not config.update_queue.empty():
-        try:
-            f, args = config.update_queue.get_nowait()
-            if f:
-                f(*args)
-        except Exception:
-            break
+    discard_pending_queue()
+
+
+def discard_pending_queue() -> int:
+    """Discard waiting work atomically, keeping in-flight task accounting intact."""
+    pending = config.update_queue
+    with pending.mutex:
+        discarded = len(pending.queue)
+        pending.queue.clear()
+        pending.unfinished_tasks -= discarded
+        if pending.unfinished_tasks == 0:
+            pending.all_tasks_done.notify_all()
+        pending.not_full.notify_all()
+        return discarded
+
+
+def stop_queue() -> int:
+    """Stop producers/consumer and discard commands that have not started."""
+    global STOPPING
+    STOPPING = True
+    return discard_pending_queue()
 
 
 def is_queue_empty() -> bool:
-    return config.update_queue.empty()
+    """True only when neither waiting nor in-flight work remains."""
+    with config.update_queue.all_tasks_done:
+        return config.update_queue.unfinished_tasks == 0
+
+
+_carousel = None
+
+
+@async_job("Theme_Carousel")
+@schedule(1.0)
+def ThemeCarousel():
+    """Rotate compatible existing themes; gaming retains priority."""
+    global _carousel
+    from library.theme_carousel import ThemeRotation
+    from library.display import display
+    from library import rtss_osd
+    if _carousel is None:
+        screen = config.THEME_DATA['display']
+        _carousel = ThemeRotation(
+            config.MAIN_DIRECTORY / 'carousel.yaml', config.MAIN_DIRECTORY / 'res/themes',
+            screen.get('DISPLAY_SIZE', '3.5"'), screen.get('DISPLAY_ORIENTATION', 'portrait'),
+            on_error=lambda message: logger.warning('Carousel configuration: %s', message))
+    target = _carousel.tick(config.CONFIG_DATA['config']['THEME'], paused=rtss_osd.read_fps() > 0)
+    if target and config.load_theme(target):
+        display.display_static_images()
+        display.display_static_text()
+        stats.refresh_all(forced_refresh=True)

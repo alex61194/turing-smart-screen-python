@@ -124,6 +124,8 @@ def netsh(*args):
     except Exception:
         pass
 
+_last_wifi_detail = None
+
 def wifi_ensure():
     try:
         r = subprocess.run(["netsh", "wlan", "show", "interfaces"],
@@ -133,7 +135,12 @@ def wifi_ensure():
     except Exception:
         pass
     # 1) Conexion nativa por perfil
-    ok, _detail = wlan_connect_profile(WLAN_PROFILE)
+    global _last_wifi_detail
+    ok, detail = wlan_connect_profile(WLAN_PROFILE)
+    if detail != _last_wifi_detail:
+        # Solo al cambiar, para no repetir el aviso cada 8s
+        _last_wifi_detail = detail
+        (logger.info if ok else logger.warning)(f"WiFi {WLAN_PROFILE}: {detail}")
     if ok:
         time.sleep(6)
         return
