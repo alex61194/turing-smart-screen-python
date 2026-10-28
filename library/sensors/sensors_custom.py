@@ -1371,11 +1371,15 @@ class MediaNowPlaying(CustomDataSource):
             return ""
         try:
             import unicodedata
-            charmap = {'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE'}
-            for k, v in charmap.items():
-                text = text.replace(k, v)
-            text = ''.join(c for c in unicodedata.normalize('NFD', text) if unicodedata.category(c) != 'Mn')
-            return text.strip()
+            # Latin-1 y Latin Extended-A (ñ, tildes, ç, ł, ø...) estan en las fuentes de los temas:
+            # se conservan. Solo se quitan los diacriticos de letras fuera de ese rango.
+            out = []
+            for c in unicodedata.normalize('NFC', text):
+                if ord(c) < 0x180:
+                    out.append(c)
+                else:
+                    out.append(''.join(d for d in unicodedata.normalize('NFD', c) if unicodedata.category(d) != 'Mn'))
+            return ''.join(out).strip()
         except Exception:
             return text.strip()
 
