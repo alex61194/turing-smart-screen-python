@@ -22,6 +22,7 @@ class DynamicRgbManager:
         self._running = False
         self._thread = None
         self._last_color = None
+        self._stop_event = threading.Event()
 
     @classmethod
     def get_instance(cls):
@@ -32,23 +33,43 @@ class DynamicRgbManager:
         return cls._instance
 
     def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
         if not self._running:
+            self._stop_event.clear()
+            self._last_color = None
             self._running = True
             self._thread = threading.Thread(target=self._loop, name="DynamicRGB_Worker", daemon=True)
             self._thread.start()
             logger.info("Dynamic Reactive RGB LED Controller started")
 
+    def stop(self, wait=True, timeout=3.0):
+        """Disarm RGB updates and wake the worker from its grace/idle waits."""
+        self._running = False
+        self._stop_event.set()
+        worker = self._thread
+        if worker is None or worker is threading.current_thread():
+            return
+        if wait and worker.is_alive():
+            worker.join(timeout=max(0.0, float(timeout)))
+        if not worker.is_alive():
+            self._thread = None
+
     def _loop(self):
-        time.sleep(3.0)  # Wait for startup and sensors
+        if self._stop_event.wait(3.0):  # Wait for startup and sensors
+            return
         while self._running:
             try:
                 target_color = self._compute_target_color()
+                if self._stop_event.is_set():
+                    break
                 if target_color and target_color != self._last_color:
                     self._set_color(target_color)
                     self._last_color = target_color
             except Exception as e:
                 logger.debug(f"Dynamic RGB error: {e}")
-            time.sleep(2.0)
+            if self._stop_event.wait(2.0):
+                break
 
     def _compute_target_color(self):
         current_theme = config.CONFIG_DATA.get('config', {}).get('THEME', 'RoomStatus')

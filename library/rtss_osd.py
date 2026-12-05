@@ -1,5 +1,6 @@
 import ctypes
 import ctypes.wintypes
+import atexit
 import struct
 import threading
 
@@ -59,7 +60,19 @@ def _invalidate_mapping():
 
 
 def _close_rtss(h, p):
+    # Compat: antes era no-op y el mapping quedaba abierto hasta error.
+    # Ahora el mapping es cacheado y se libera en _invalidate_mapping / atexit.
     pass
+
+
+def _cleanup_mapping_at_exit():
+    try:
+        _invalidate_mapping()
+    except Exception:
+        pass
+
+
+atexit.register(_cleanup_mapping_at_exit)
 
 
 _last_process_name = ""
@@ -164,6 +177,7 @@ _IGNORED_SUBSTRINGS = (
     "installer",
     "setup",
     "crashreport",
+    "crashpad",
     "report",
     "helper",
     "service",
@@ -172,7 +186,10 @@ _IGNORED_SUBSTRINGS = (
     "overlay",
     "webview",
     "electron",
-    "cef",
+    "opencode",
+    "windhawk",
+    "cursor",
+    "antigravity",
 )
 
 
@@ -243,6 +260,13 @@ def read_fps() -> int:
         entry_size = struct.unpack_from("<I", ctypes.string_at(p + 8, 4))[0]
         arr_offset = struct.unpack_from("<I", ctypes.string_at(p + 12, 4))[0]
         arr_count = struct.unpack_from("<I", ctypes.string_at(p + 16, 4))[0]
+        # Validacion: si RTSS se cerro a medias los headers pueden ser basura.
+        # OJO: RTSSAPP_ENTRY real mide ~12416 bytes y arr_count llega a 256,
+        # no invalidar por tamano legitimo (eso dejaba fps siempre en 0).
+        if entry_size == 0 or entry_size > 65536 or arr_count == 0 or arr_count > 512:
+            _invalidate_mapping()
+            _last_fps = 0
+            return 0
         best_fps = 0.0
         best_proc = ""
         for i in range(arr_count):

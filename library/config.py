@@ -58,22 +58,29 @@ def copy_default(default, theme):
             copy_default(v, theme[k])
 
 
-def load_theme():
+def load_theme(theme_name=None):
     global THEME_DATA
     with theme_lock:
         try:
-            theme_path = Path("res/themes/" + CONFIG_DATA['config']['THEME'])
-            logger.info("Loading theme %s from %s" % (CONFIG_DATA['config']['THEME'], theme_path / "theme.yaml"))
+            selected = CONFIG_DATA['config']['THEME'] if theme_name is None else theme_name
+            themes_dir = (MAIN_DIRECTORY / 'res/themes').resolve()
+            theme_folder = (themes_dir / selected).resolve()
+            if theme_folder.parent != themes_dir:
+                raise ValueError('Theme must be a folder inside res/themes')
+            theme_path = Path('res/themes') / selected
+            logger.info("Loading theme %s from %s" % (selected, theme_path / "theme.yaml"))
             loaded = load_yaml(MAIN_DIRECTORY / theme_path / "theme.yaml")
             loaded['PATH'] = str(MAIN_DIRECTORY / theme_path) + "/"
             copy_default(copy.deepcopy(THEME_DEFAULT), loaded)
             THEME_DATA = loaded
+            CONFIG_DATA['config']['THEME'] = selected
             try:
                 import library.stats as stats
                 if hasattr(stats, 'Custom') and hasattr(stats.Custom, 'clear_cache'):
                     stats.Custom.clear_cache()
             except Exception:
                 pass
+            return True
         except Exception as e:
             logger.error(f"Error loading theme: {e}")
             if THEME_DATA is None:
@@ -81,6 +88,7 @@ def load_theme():
                     sys.exit(1)
                 except Exception:
                     os._exit(1)
+            return False
 
 
 def check_theme_compatible(display_size: str):

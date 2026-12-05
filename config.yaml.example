@@ -36,10 +36,18 @@ config:
   # Address used for ping sensor. Can be internal/external IP (e.g. 8.8.8.8 or 192.168.0.1) or hostname (google.com)
   PING: 8.8.8.8
 
+  # Automatic screen sleep on user inactivity (library/screen_sleep.py)
+  # AUTO_SLEEP: true/false — apaga retroiluminacion tras el timeout si no hay
+  # juego ni media en reproduccion. AUTO_SLEEP_TIMEOUT en segundos (600 = 10 min).
+  AUTO_SLEEP: true
+  AUTO_SLEEP_TIMEOUT: 600
+
   # Weather data with OpenWeatherMap API. Only useful if you want to use a theme that displays it
 
   # OpenWeatherMap API KEY. Can be obtained by creating a free account on https://home.openweathermap.org/users/sign_up.
   # You need to subscribe to the 3.0 OneCallAPI that has 1000 free calls/day
+  # Recomendado: deja esto como placeholder y define la variable de entorno
+  # WEATHER_API_KEY / OWM_KEY para no dejar la clave en disco.
   WEATHER_API_KEY: YOUR_OPENWEATHERMAP_API_KEY
   # Location from which to display the weather. Use for example https://www.latlong.net/ to get latitude/longitude
   WEATHER_LATITUDE: '40.4168'
@@ -50,6 +58,9 @@ config:
   WEATHER_LANGUAGE: sp
 
 display:
+  # REV A: send only changed image regions; set false to use the original path.
+  PARTIAL_UPDATES: true
+  PARTIAL_BAND_HEIGHT: 20
   # Display revision:
   # - A         for Turing 3.5" and UsbPCMonitor 3.5"/5"
   # - B         for Xuanfang 3.5" (inc. flagship)

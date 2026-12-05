@@ -1,0 +1,9 @@
+# Optional rotation using your existing landscape themes; reloads automatically.
+# Game detection takes priority and pauses rotation while RTSS reports FPS.
+enabled: false
+dwell: 30
+pages:
+  - theme: RoomStatusLandscape
+    dwell: 45
+  - theme: CyberDecimorLandscape
+    dwell: 20

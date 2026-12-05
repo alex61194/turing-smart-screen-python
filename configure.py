@@ -29,6 +29,7 @@ import os
 import platform
 import subprocess
 import sys
+from library.ui_theme import system_is_dark, apply_system_theme
 import webbrowser
 import requests
 import babel
@@ -172,7 +173,9 @@ THEMES_DIR = MAIN_DIRECTORY / "res/themes"
 VERSION_FILE = MAIN_DIRECTORY / "version.txt"
 
 circular_mask = Image.open(MAIN_DIRECTORY / "res/backgrounds/circular-mask.png")
-DISABLED_COLOR = "#C0C0C0"
+IS_DARK = system_is_dark()
+DISABLED_COLOR = "#757575" if IS_DARK else "#C0C0C0"
+ENABLED_COLOR = "#FFFFFF" if IS_DARK else "#000000"
 
 
 def emoji_to_img(size, text):
@@ -263,7 +266,7 @@ class TuringConfigWindow:
         self.more_config_window = MoreConfigWindow(self)
 
         # Make TK look better with Sun Valley ttk theme
-        sv_ttk.use_light_theme()
+        apply_system_theme(self.window, sv_ttk, IS_DARK)
 
         self.theme_preview_img = None
         self.theme_preview = ttk.Label(self.window)
@@ -614,10 +617,10 @@ class TuringConfigWindow:
             self.brightness_slider.configure(state="disabled")
             self.brightness_val_label.configure(foreground=DISABLED_COLOR)
         else:
-            self.com_cb.configure(state="readonly", foreground="#000")
-            self.orient_cb.configure(state="readonly", foreground="#000")
+            self.com_cb.configure(state="readonly", foreground=ENABLED_COLOR)
+            self.orient_cb.configure(state="readonly", foreground=ENABLED_COLOR)
             self.brightness_slider.configure(state="normal")
-            self.brightness_val_label.configure(foreground="#000")
+            self.brightness_val_label.configure(foreground=ENABLED_COLOR)
 
     def on_size_change(self, e=None):
         size = self.size_cb.get()
@@ -647,8 +650,8 @@ class TuringConfigWindow:
             self.eth_cb.configure(state="disabled", foreground=DISABLED_COLOR)
             self.wl_cb.configure(state="disabled", foreground=DISABLED_COLOR)
         else:
-            self.eth_cb.configure(state="readonly", foreground="#000")
-            self.wl_cb.configure(state="readonly", foreground="#000")
+            self.eth_cb.configure(state="readonly", foreground=ENABLED_COLOR)
+            self.wl_cb.configure(state="readonly", foreground=ENABLED_COLOR)
 
         if sys.platform == "win32":
             import ctypes
@@ -693,7 +696,7 @@ class MoreConfigWindow:
         self.main_window = main_window
 
         # Make TK look better with Sun Valley ttk theme
-        sv_ttk.use_light_theme()
+        apply_system_theme(self.window, sv_ttk, IS_DARK)
 
         self.ping_label = ttk.Label(self.window, text='Hostname / IP to ping')
         self.ping_label.place(x=10, y=10)

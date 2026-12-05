@@ -327,13 +327,13 @@ static_text:
     ALIGN: right
 STATS:
   DATE:
-    INTERVAL: 60
+    INTERVAL: 3
     HOUR:
       TEXT:
         SHOW: true
         X: 470
         Y: 4
-        WIDTH: 55
+        WIDTH: 65
         HEIGHT: 20
         FONT: roboto-condensed/RobotoCondensed-Bold.ttf
         FONT_SIZE: 14
@@ -344,7 +344,7 @@ STATS:
         FORMAT: short
   CPU:
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -367,7 +367,7 @@ STATS:
         BAR_OUTLINE: false
         BACKGROUND_IMAGE: background.png
     TEMPERATURE:
-      INTERVAL: 2
+      INTERVAL: 5
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -382,9 +382,9 @@ STATS:
         ANCHOR: rt
         ALIGN: right
   GPU:
-    INTERVAL: 1
+    INTERVAL: 3
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -407,7 +407,7 @@ STATS:
         BAR_OUTLINE: false
         BACKGROUND_IMAGE: background.png
     TEMPERATURE:
-      INTERVAL: 2
+      INTERVAL: 5
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -422,9 +422,9 @@ STATS:
         ANCHOR: rt
         ALIGN: right
   MEMORY:
-    INTERVAL: 1
+    INTERVAL: 3
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -469,9 +469,9 @@ STATS:
         BACKGROUND_IMAGE: background.png
         ALIGN: left
   DISK:
-    INTERVAL: 1
+    INTERVAL: 3
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -563,7 +563,7 @@ STATS:
         BACKGROUND_IMAGE: background.png
         ALIGN: left
   CUSTOM:
-    INTERVAL: 1
+    INTERVAL: 3
     NetworkPing:
       TEXT:
         SHOW: true
