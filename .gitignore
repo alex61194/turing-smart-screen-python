@@ -134,7 +134,7 @@ livebox_reverse_engineered_cmds.json
 
 # Scratch scripts
 check_*.py
-test_*.py
+/test_*.py
 find_*.py
 locate_*.py
 patch_*.py
@@ -188,3 +188,7 @@ test_node_eval.js
 assemble_perfect_dashboard.py
 create_dashboard_themes.py
 
+
+# Marcas de estado creadas por los scripts de arranque/parada
+.turing_stop
+.turing_nodashboard

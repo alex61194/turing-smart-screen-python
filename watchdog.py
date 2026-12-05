@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Watchdog / Supervisor for Turing Monitor and local bridge services.
 
-Runs silently in the background, checks process health every 20 seconds,
+Runs silently in the background, checks process health every 60 seconds,
 and automatically restarts any service that has stopped.
 Aware of Windows Sleep/Suspend and Shutdown events to avoid restarting
 services when the PC is powering down or sleeping.
@@ -36,7 +36,6 @@ SERVICES = [
     {"name": "solar_bridge.py", "delay": 2},
     {"name": "lights_bridge.py", "delay": 2},
     {"name": "ac_web.py", "delay": 2, "requires_token": True},
-    {"name": "dashboard.py", "delay": 2},
     {"name": "main.py", "delay": 4},
 ]
 
@@ -115,13 +114,25 @@ def get_running_scripts():
     try:
         for proc in psutil.process_iter(['name', 'cmdline']):
             try:
-                name = proc.name().lower()
+                name = (proc.name() or "").lower()
                 if 'python' not in name:
                     continue
-                cmdline = " ".join(proc.cmdline() or []).lower()
+                cmdline = proc.cmdline() or []
+                # Compara el basename del script (argv[1]) para evitar falsos
+                # positivos cuando la ruta aparece en otros argumentos.
+                script_arg = ""
+                if len(cmdline) >= 2:
+                    try:
+                        script_arg = os.path.basename(cmdline[1]).lower()
+                    except Exception:
+                        script_arg = ""
+                cmdline_joined = " ".join(cmdline).lower()
                 for svc in SERVICES:
-                    if svc["name"].lower() in cmdline:
-                        running.add(svc["name"])
+                    target = svc["name"].lower()
+                    if script_arg == target or (target in cmdline_joined and script_arg):
+                        # exige que el script sea el ejecutado, no una mención casual
+                        if script_arg == target:
+                            running.add(svc["name"])
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 pass
     except Exception as e:
@@ -161,21 +172,37 @@ def main():
         t = threading.Thread(target=_win32_power_listener, daemon=True, name="PowerListenerThread")
         t.start()
 
+    shutdown_signal = BASE_DIR / ".shutdown_signal"
+    # Parada manual: detener_turing_todo.bat crea .turing_stop para que el
+    # supervisor NO resucite nada hasta el proximo arranque (los iniciar_*.ps1
+    # lo borran). Sin esto, "cerrar" main.py a mano es inutil: reabre en 20s.
+    stop_file = BASE_DIR / ".turing_stop"
     while True:
         try:
+            if stop_file.exists():
+                time.sleep(2.0)
+                continue
             if not is_sleeping:
-                running = get_running_scripts()
-                for svc in SERVICES:
-                    if is_sleeping:
-                        break
-                    if svc["name"] not in running:
-                        logger.warning(f"Service {svc['name']} is NOT running! Restarting...")
-                        start_service(svc)
+                # Si power_handler/main pidieron apagado elegante, no resucitar main.py
+                # durante la ventana de gracia (el propio main.py borra el fichero al salir).
+                if shutdown_signal.exists():
+                    logger.info("Shutdown signal present, skipping restarts this cycle.")
+                else:
+                    running = get_running_scripts()
+                    for svc in SERVICES:
+                        if is_sleeping:
+                            break
+                        if shutdown_signal.exists():
+                            break
+                        if svc["name"] not in running:
+                            logger.warning(f"Service {svc['name']} is NOT running! Restarting...")
+                            start_service(svc)
         except Exception as e:
             logger.error(f"Watchdog main loop error: {e}")
 
         # Sleep in 1-second slices so we can react immediately if is_sleeping changes
-        for _ in range(20):
+        # Eco-mode: chequeo cada 60s en vez de 20s (menos despertares de CPU)
+        for _ in range(60):
             if is_sleeping:
                 break
             time.sleep(1)

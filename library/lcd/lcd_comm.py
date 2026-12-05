@@ -64,6 +64,13 @@ class LcdComm(ABC):
         # on the queue. If you want serial requests to be done in sequence, set it to None
         self.update_queue = update_queue
 
+        # Protect the serial connection itself, not just producers adding work to
+        # the queue.  A re-entrant lock is required because a frame holds this
+        # lock for its whole command/data sequence while WriteLine() locks again.
+        self.serial_mutex = threading.RLock()
+        self._serial_generation = 0
+        self.text_bbox_cache = {}
+
         # Mutex to protect the queue in case a thread want to add multiple requests (e.g. image data) that should not be
         # mixed with other requests in-between
         self.update_queue_mutex = threading.Lock()
@@ -90,6 +97,10 @@ class LcdComm(ABC):
             return self.display_width
 
     def openSerial(self, max_retries: int = 15, retry_interval: float = 2.0) -> bool:
+        with self.serial_mutex:
+            return self._open_serial(max_retries, retry_interval)
+
+    def _open_serial(self, max_retries: int, retry_interval: float) -> bool:
         target_port = self.com_port
         for attempt in range(1, max_retries + 1):
             current_port = target_port
@@ -97,17 +108,32 @@ class LcdComm(ABC):
                 current_port = self.auto_detect_com_port()
 
             if current_port:
-                try:
-                    self.lcd_serial = serial.Serial(
-                        current_port, 115200, timeout=1, write_timeout=1.5, rtscts=True
-                    )
-                    self.com_port = current_port
-                    logger.info(f"Connected to LCD display on {current_port}")
+                opened = False
+                last_err = None
+                # Algunos clones CH340 fallan con rtscts=True; reintenta sin control de flujo
+                for use_rtscts in (True, False):
+                    try:
+                        self.lcd_serial = serial.Serial(
+                            current_port, 115200, timeout=1, write_timeout=1.5, rtscts=use_rtscts
+                        )
+                        self.com_port = current_port
+                        self._serial_generation += 1
+                        logger.info(f"Connected to LCD display on {current_port} (rtscts={use_rtscts})")
+                        opened = True
+                        break
+                    except Exception as e:
+                        last_err = e
+                        try:
+                            if self.lcd_serial is not None:
+                                self.lcd_serial.close()
+                        except Exception:
+                            pass
+                        self.lcd_serial = None
+                if opened:
                     return True
-                except Exception as e:
-                    logger.warning(
-                        f"Attempt {attempt}/{max_retries}: Cannot open COM port {current_port}: {e}. Retrying in {retry_interval}s..."
-                    )
+                logger.warning(
+                    f"Attempt {attempt}/{max_retries}: Cannot open COM port {current_port}: {last_err}. Retrying in {retry_interval}s..."
+                )
             else:
                 logger.warning(
                     f"Attempt {attempt}/{max_retries}: Waiting for LCD COM port to appear... Retrying in {retry_interval}s..."
@@ -120,50 +146,58 @@ class LcdComm(ABC):
         return False
 
     def closeSerial(self):
-        if self.lcd_serial is not None:
-            try:
-                self.lcd_serial.flush()
-            except Exception:
-                pass
-            try:
-                self.lcd_serial.close()
-            except Exception:
-                pass
-            self.lcd_serial = None
+        with self.serial_mutex:
+            self._serial_generation += 1
+            if self.lcd_serial is not None:
+                try:
+                    self.lcd_serial.flush()
+                except Exception:
+                    pass
+                try:
+                    self.lcd_serial.close()
+                except Exception:
+                    pass
+                self.lcd_serial = None
 
     def serial_write(self, data: bytes):
-        if self.lcd_serial is None:
-            self.openSerial(max_retries=2, retry_interval=0.5)
-        if self.lcd_serial is not None:
+        with self.serial_mutex:
+            if self.lcd_serial is None:
+                self.openSerial(max_retries=2, retry_interval=0.5)
+            if self.lcd_serial is None:
+                raise serial.SerialException("LCD serial connection is unavailable")
             try:
                 self.lcd_serial.write(data)
             except Exception as e:
                 logger.warning(f"Serial write failed: {e}")
                 self.closeSerial()
+                raise
 
     def serial_read(self, size: int) -> bytes:
-        if self.lcd_serial is None:
-            self.openSerial(max_retries=2, retry_interval=0.5)
-        if self.lcd_serial is not None:
-            try:
-                return self.lcd_serial.read(size)
-            except Exception as e:
-                logger.warning(f"Serial read failed: {e}")
-                self.closeSerial()
-        return b""
+        with self.serial_mutex:
+            if self.lcd_serial is None:
+                self.openSerial(max_retries=2, retry_interval=0.5)
+            if self.lcd_serial is not None:
+                try:
+                    return self.lcd_serial.read(size)
+                except Exception as e:
+                    logger.warning(f"Serial read failed: {e}")
+                    self.closeSerial()
+            return b""
 
     def serial_readall(self) -> bytes:
-        if self.lcd_serial is not None:
-            return self.lcd_serial.readall()
-        return b""
+        with self.serial_mutex:
+            if self.lcd_serial is not None:
+                return self.lcd_serial.readall()
+            return b""
 
     def serial_flush_input(self):
-        if self.lcd_serial is not None:
-            try:
-                self.lcd_serial.reset_input_buffer()
-                self.lcd_serial.reset_output_buffer()
-            except Exception:
-                pass
+        with self.serial_mutex:
+            if self.lcd_serial is not None:
+                try:
+                    self.lcd_serial.reset_input_buffer()
+                    self.lcd_serial.reset_output_buffer()
+                except Exception:
+                    pass
 
     def WriteData(self, byteBuffer: bytearray):
         self.WriteLine(bytes(byteBuffer))
@@ -177,24 +211,35 @@ class LcdComm(ABC):
             self.WriteLine(line)
 
     def WriteLine(self, line: bytes):
-        try:
-            self.serial_write(line)
-            if platform.system() == "Darwin" and self.lcd_serial:
-                self.lcd_serial.flush()
-        except serial.SerialTimeoutException:
-            logger.warning("(Write line) Timeout sending data to display, dropping frame")
-        except Exception as e:
-            logger.warning(
-                f"Serial write error: {e}. Reopening COM port and retrying once..."
-            )
+        # Keep failure, reconnect and the single retry under one re-entrant
+        # serial lock.  Callers writing a multi-line frame can therefore abort
+        # cleanly without another thread slipping a command into the sequence.
+        with self.serial_mutex:
+            try:
+                self.serial_write(line)
+                if platform.system() == "Darwin" and self.lcd_serial:
+                    self.lcd_serial.flush()
+                return
+            except serial.SerialTimeoutException:
+                logger.warning("(Write line) Timeout sending data to display, dropping frame")
+                raise
+            except Exception as e:
+                logger.warning(
+                    f"Serial write error: {e}. Reopening COM port and retrying once..."
+                )
+
             try:
                 self.closeSerial()
                 time.sleep(0.5)
                 self.openSerial(max_retries=5, retry_interval=1.0)
-                if self.lcd_serial:
-                    self.lcd_serial.write(line)
+                if self.lcd_serial is None:
+                    raise serial.SerialException("LCD serial reconnect failed")
+                self.serial_write(line)
+                if platform.system() == "Darwin" and self.lcd_serial:
+                    self.lcd_serial.flush()
             except Exception as retry_err:
                 logger.error(f"Failed to send serial data after reconnect retry: {retry_err}")
+                raise
 
     def ReadData(self, readSize: int):
         try:
@@ -211,7 +256,7 @@ class LcdComm(ABC):
                 time.sleep(0.5)
                 self.openSerial(max_retries=5, retry_interval=1.0)
                 if self.lcd_serial:
-                    return self.lcd_serial.read(readSize)
+                    return self.serial_read(readSize)
             except Exception:
                 pass
             return b""
@@ -353,6 +398,16 @@ class LcdComm(ABC):
         else:
             left, top = math.floor(t_left), math.floor(t_top)
             right, bottom = math.ceil(t_right), math.ceil(t_bottom)
+            # Upstream #1070: repaint the previous extent when a value shrinks.
+            # Preserve this fork's anchor-aware fixed slots above.
+            key = (x, y, anchor)
+            previous = self.text_bbox_cache.get(key)
+            self.text_bbox_cache[key] = (left, top, right, bottom)
+            if previous:
+                left, top = min(left, previous[0]), min(top, previous[1])
+                right, bottom = max(right, previous[2]), max(bottom, previous[3])
+            if len(self.text_bbox_cache) > 1024:
+                self.text_bbox_cache.pop(next(iter(self.text_bbox_cache)))
 
         # Draw text onto the background image with specified color & font
         d.text((x, y), text, font=ttfont, fill=font_color, align=align, anchor=anchor)
@@ -362,6 +417,9 @@ class LcdComm(ABC):
         top = max(top, 0)
         right = min(right, self.get_width())
         bottom = min(bottom, self.get_height())
+
+        if right <= left or bottom <= top:
+            return
 
         # Crop text bitmap to keep full text slot container
         text_image = text_image.crop(box=(left, top, right, bottom))
@@ -388,7 +446,7 @@ class LcdComm(ABC):
         assert y + height <= self.get_height(), 'Progress bar height exceeds display height'
 
         # Don't let the set value exceed our min or max value, this is bad :)
-        if value < min_value:
+        if value is None or (isinstance(value, float) and math.isnan(value)) or value < min_value:
             value = min_value
         elif max_value < value:
             value = max_value
@@ -443,7 +501,9 @@ class LcdComm(ABC):
         draw = ImageDraw.Draw(bar_image)
 
         fill_size = bar_filled_width if width > height else bar_filled_height
-        if fill_size > 0:
+        # Under 1 px there is nothing to fill, and x2/y2 = fill - 1 would be
+        # smaller than x1/y1: PIL raises "x1 must be greater than or equal to x0".
+        if fill_size >= 1:
             x1, y1 = 0, 0
             x2, y2 = width - 1, height - 1
             if width > height:
@@ -552,19 +612,25 @@ class LcdComm(ABC):
 
                 count += 1
 
-        # Draw plot graph
-        draw = ImageDraw.Draw(graph_image)
-        scaled_line_width = line_width * scale
-        draw.line(list(zip(plotsX, plotsY)), fill=line_color, width=scaled_line_width)
-
-        # Fill area under the line graph
+        # Fill area under the line graph (drawn first so it does not cover the line).
+        # An RGBA fill_color is alpha-blended over the background.
         if fill and len(plotsX) > 1:
             if fill_color is None:
                 fill_color = line_color
             fill_points = list(zip(plotsX, plotsY))
             fill_points.append((plotsX[-1], render_height))
             fill_points.append((plotsX[0], render_height))
-            draw.polygon(fill_points, fill=fill_color)
+            if len(fill_color) == 4:
+                overlay = Image.new('RGBA', graph_image.size, (0, 0, 0, 0))
+                ImageDraw.Draw(overlay).polygon(fill_points, fill=fill_color)
+                graph_image = Image.alpha_composite(graph_image.convert('RGBA'), overlay).convert('RGB')
+            else:
+                ImageDraw.Draw(graph_image).polygon(fill_points, fill=fill_color)
+
+        # Draw plot graph
+        draw = ImageDraw.Draw(graph_image)
+        scaled_line_width = line_width * scale
+        draw.line(list(zip(plotsX, plotsY)), fill=line_color, width=scaled_line_width)
 
         if graph_axis:
             # Draw axis
@@ -610,7 +676,9 @@ class LcdComm(ABC):
                 y_f = math.ceil(y_f)
         else:
             y_f = math.floor(y_f + 0.5)            
-        draw.ellipse([x_f - width/2, y_f - width/2, x_f + width/2, y_f - 1 + width/2 - 1], outline=color, fill=color, width=1)   
+        y0 = y_f - width/2
+        y1 = max(y0, y_f - 1 + width/2 - 1)  # width < 2 would give y1 < y0 and make PIL raise
+        draw.ellipse([x_f - width/2, y0, x_f + width/2, y1], outline=color, fill=color, width=1)
       
 
     def DisplayRadialProgressBar(self, xc: int, yc: int, radius: int, bar_width: int,
@@ -659,7 +727,7 @@ class LcdComm(ABC):
         assert angle_sep * angle_steps < 360, 'Given angle_sep and angle_steps values are not correctly set'
 
         # Don't let the set value exceed our min or max value, this is bad :)
-        if value < min_value:
+        if value is None or (isinstance(value, float) and math.isnan(value)) or value < min_value:
             value = min_value
         elif max_value < value:
             value = max_value

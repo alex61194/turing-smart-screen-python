@@ -19,12 +19,14 @@ requests~=2.34.2; python_version >= "3.10"
 
 # Image generation
 Pillow~=11.3.0; python_version < "3.10"   # For Python 3.9, only Pillow 11.x is supported
-Pillow~=12.2.0; python_version >= "3.10"  # For Python 3.10+, any Pillow 12.x is fine
+Pillow~=12.3.0; python_version >= "3.10"  # For Python 3.10+, any Pillow 12.x is fine
 
 # Efficient image serialization
 numpy~=2.0.2; python_version < "3.10"   # For Python 3.9, only numpy 2.0.x is supported
 numpy~=2.2.6; python_version == "3.10"  # For Python 3.10, only numpy 2.2.x is supported
-numpy~=2.4.4; python_version > "3.10"   # For Python > 3.10, any numpy 2.x is fine
+numpy~=2.4.4; python_version == "3.11"   # Python 3.11 compatibility
+
+numpy~=2.5.2; python_version > "3.11"  # Current upstream version, already installed on this PC
 
 # For Nvidia GPU on all platforms
 GPUtil~=1.4.0; python_version < "3.12"
@@ -32,17 +34,17 @@ GPUtil~=1.4.0; python_version < "3.12"
 GPUtil @ git+https://github.com/mathoudebine/gputil.git@1.4.1-py3.13 ; python_version >= "3.12"
 
 # Midea AC control (local LAN) - usado por ac_web.py y sensors_custom.py
-msmart-ng~=0.7.0; sys_platform=="win32"
+msmart-ng~=2026.11.1; sys_platform=="win32"  # no instalar a la vez el paquete antiguo "msmart" (misma carpeta)
 
 # Web interface for AC control (ac_web.py)
-fastapi~=0.115.0; sys_platform=="win32"
-uvicorn~=0.34.0; sys_platform=="win32"
+fastapi~=0.141.1; sys_platform=="win32"
+uvicorn~=0.52.3; sys_platform=="win32"
 
 # Tuya/SmartLife lights control (lights_bridge.py) - local LAN
-tinytuya~=1.19.0; sys_platform=="win32"
+tinytuya~=1.21.2; sys_platform=="win32"
 
 # FusionSolar scraping (sensors_custom.py) - requiere además: playwright install
-playwright~=1.49.0; sys_platform=="win32"
+playwright~=1.62.0; sys_platform=="win32"
 
 # Following packages are for AMD GPU on Linux
 pyamdgpuinfo~=2.1.6; sys_platform=="linux" and python_version <= "3.12"
@@ -52,8 +54,12 @@ pyamdgpuinfo~=2.1.6; sys_platform=="linux" and python_version <= "3.12"
 pyadl~=0.1; sys_platform=="win32"
 
 # Following packages are for LibreHardwareMonitor integration on Windows
-pythonnet~=3.0.5; sys_platform=="win32"
-pywin32>=311; sys_platform=="win32"
+pythonnet~=3.0.5; sys_platform=="win32" and python_version < "3.10"
+pythonnet~=3.1.0; sys_platform=="win32" and python_version >= "3.10"
+pywin32>=312; sys_platform=="win32"
 
 # Windows System Media Transport Controls (Now Playing / Media info)
 winsdk~=1.0.0b10; sys_platform=="win32"
+
+# LG webOS local remote control
+websockets>=14,<17; sys_platform=="win32"

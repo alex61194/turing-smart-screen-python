@@ -74,6 +74,38 @@ _cache_ts = 0.0
 _cache_data = ({}, {})
 _CACHE_TTL = 0.05  # 50ms — well under one 500ms stats cycle
 
+# Frozen-source watchdog: si Afterburner deja de publicar (mapa zombie tras
+# reiniciarlo con lectores abiertos, polling pausado...), todos los valores
+# quedan clavados y la pantalla muestra datos viejos sin ningun error.
+# Se detecta snapshot bit-identico prolongado y se avisa UNA vez en el log.
+_frozen_lock = threading.Lock()
+_frozen_last_sig = None
+_frozen_same_count = 0
+_frozen_warned = False
+_FROZEN_READS_THRESHOLD = 600  # ~30s de lecturas frescas identicas
+
+
+def _check_frozen_sources(sources: dict) -> None:
+    global _frozen_last_sig, _frozen_same_count, _frozen_warned
+    try:
+        sig = tuple(sorted((k, round(float(v["data"]), 1)) for k, v in sources.items()))
+    except Exception:
+        return
+    with _frozen_lock:
+        if sig == _frozen_last_sig:
+            _frozen_same_count += 1
+        else:
+            _frozen_last_sig = sig
+            _frozen_same_count = 0
+            _frozen_warned = False
+            return
+        if not _frozen_warned and _frozen_same_count >= _FROZEN_READS_THRESHOLD:
+            _frozen_warned = True
+            logger.warning(
+                "MAHM data unchanged for %d consecutive reads: Afterburner may be stuck "
+                "(zombie shared memory?). Fix: detener_turing_todo.bat, restart MSI Afterburner, "
+                "then iniciar_turing_todo.bat", _frozen_same_count)
+
 
 def _open_mahm():
     global _cached_h, _cached_p
@@ -154,6 +186,7 @@ def _read_sources() -> Tuple[dict, dict]:
         with _cache_lock:
             _cache_ts = now
             _cache_data = (sources, gpus)
+        _check_frozen_sources(sources)
         return sources, gpus
     except Exception as e:
         logger.warning("MAHM read error (Afterburner closed/restarted?): %s", e)
@@ -204,7 +237,9 @@ _GPU_USAGE = ["GPU usage", "GPU1 usage"]
 _GPU_TEMP = ["GPU temperature", "GPU1 temperature"]
 _GPU_MEM_PCT = ["fb usage", "Memory usage", "GPU1 memory usage"]
 _GPU_CORE_CLOCK = ["Core clock", "GPU1 core clock"]
-_GPU_POWER = ["Power", "GPU1 power", "Power consumption %"]
+# OJO orden: primero los especificos de GPU, el generico "Power" al final
+# para no capturar "Power consumption %" / CPU antes que la GPU.
+_GPU_POWER = ["GPU1 power", "Power consumption", "Power"]
 _GPU_FAN = ["Fan speed", "GPU1 fan speed"]
 _GPU_MEM_CLOCK = ["Memory clock", "GPU1 memory clock"]
 _RAM_USAGE = ["RAM usage", "Physical memory usage"]
@@ -342,10 +377,19 @@ class Memory(sensors.Memory):
     def virtual_percent() -> float:
         sources, _ = _read_sources()
         mb = _find(sources, _RAM_USAGE)
-        if not math.isnan(mb):
-            total_mb = psutil.virtual_memory().total / (1024 * 1024)
-            return mb / total_mb * 100.0 if total_mb > 0 else math.nan
-        return math.nan
+        if math.isnan(mb):
+            # Afterburner no ha publicado el dato (arranque, reinicio de MAHM...):
+            # usar psutil en vez de devolver NaN y dejar el bloque de RAM a 0.
+            try:
+                return float(psutil.virtual_memory().percent)
+            except Exception:
+                return math.nan
+        # Afterburner suele exponer RAM en MB, pero segun version/idioma puede
+        # ser % directo. Si el valor 0-100 no puede ser MB reales, es %.
+        if 0 < mb <= 100:
+            return float(mb)
+        total_mb = psutil.virtual_memory().total / (1024 * 1024)
+        return mb / total_mb * 100.0 if total_mb > 0 else math.nan
 
     @staticmethod
     def virtual_used() -> int:  # bytes
@@ -363,31 +407,41 @@ class Memory(sensors.Memory):
 
 # Disk and Net aren't part of Afterburner's hardware monitor: keep psutil,
 # same as sensors_python.py's implementation.
+def _disk_usage(path_candidates=("C:\\", "/")):
+    for _p in path_candidates:
+        try:
+            return psutil.disk_usage(_p)
+        except Exception:
+            continue
+    raise OSError("no disk path available")
+
+
 class Disk(sensors.Disk):
     @staticmethod
     def disk_usage_percent() -> float:
         try:
-            return psutil.disk_usage("/").percent
+            return _disk_usage().percent
         except Exception:
             return math.nan
 
     @staticmethod
     def disk_used() -> int:
         try:
-            return psutil.disk_usage("/").used
+            return _disk_usage().used
         except Exception:
             return 0
 
     @staticmethod
     def disk_free() -> int:
         try:
-            return psutil.disk_usage("/").free
+            return _disk_usage().free
         except Exception:
             return 0
 
 
 class Net(sensors.Net):
     _last = {}
+    _MAX_IFACES = 32
 
     @staticmethod
     def stats(if_name, interval) -> Tuple[int, int, int, int]:
@@ -399,6 +453,13 @@ class Net(sensors.Net):
             now = time.time()
             prev = Net._last.get(if_name)
             Net._last[if_name] = (now, counters.bytes_sent, counters.bytes_recv)
+            # Purga para no crecer sin limite si los nombres de interfaz cambian
+            if len(Net._last) > Net._MAX_IFACES:
+                try:
+                    oldest = next(iter(Net._last))
+                    Net._last.pop(oldest, None)
+                except Exception:
+                    pass
             if not prev:
                 return 0, counters.bytes_sent, 0, counters.bytes_recv
             dt = max(now - prev[0], 0.001)

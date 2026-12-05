@@ -1,0 +1,481 @@
+# GamingOverlayHybrid — overlay de juego con el estilo de RoomStatusHybrid (acabado visual + letra grande).
+# Etiquetas, iconos y rejillas van en background.png (make_background.py); aqui solo valores.
+author: Alex
+display:
+  DISPLAY_SIZE: 3.5"
+  DISPLAY_ORIENTATION: landscape
+  DISPLAY_RGB_LED: 0, 240, 255
+static_images:
+  BACKGROUND:
+    PATH: background.png
+    X: 0
+    Y: 0
+    WIDTH: 480
+    HEIGHT: 320
+STATS:
+  DATE:
+    INTERVAL: 3
+    HOUR:
+      TEXT:
+        SHOW: true
+        X: 471
+        Y: 19
+        WIDTH: 52
+        HEIGHT: 19
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 22
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: rs
+        ALIGN: right
+        FORMAT: short
+  GPU:
+    PERCENTAGE:
+      INTERVAL: 3
+      TEXT:
+        SHOW: true
+        SHOW_UNIT: true
+        X: 150
+        Y: 47
+        WIDTH: 66
+        HEIGHT: 30
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 26
+        FONT_COLOR: 16, 185, 129
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+      LINE_GRAPH:
+        SHOW: true
+        X: 18
+        Y: 84
+        WIDTH: 132
+        HEIGHT: 18
+        MIN_VALUE: 0
+        MAX_VALUE: 100
+        HISTORY_SIZE: 40
+        AUTOSCALE: true
+        LINE_COLOR: 16, 185, 129
+        LINE_WIDTH: 1
+        FILL: true
+        FILL_COLOR: [16, 185, 129, 50]
+        AXIS: false
+        BACKGROUND_IMAGE: background.png
+    TEMPERATURE:
+      INTERVAL: 5
+      TEXT:
+        SHOW: true
+        SHOW_UNIT: true
+        X: 150
+        Y: 110
+        WIDTH: 60
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+  CPU:
+    PERCENTAGE:
+      INTERVAL: 3
+      TEXT:
+        SHOW: true
+        SHOW_UNIT: true
+        X: 462
+        Y: 47
+        WIDTH: 66
+        HEIGHT: 30
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 26
+        FONT_COLOR: 168, 85, 247
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+      LINE_GRAPH:
+        SHOW: true
+        X: 330
+        Y: 84
+        WIDTH: 132
+        HEIGHT: 18
+        MIN_VALUE: 0
+        MAX_VALUE: 100
+        HISTORY_SIZE: 40
+        AUTOSCALE: true
+        LINE_COLOR: 168, 85, 247
+        LINE_WIDTH: 1
+        FILL: true
+        FILL_COLOR: [168, 85, 247, 50]
+        AXIS: false
+        BACKGROUND_IMAGE: background.png
+    TEMPERATURE:
+      INTERVAL: 5
+      TEXT:
+        SHOW: true
+        SHOW_UNIT: true
+        X: 462
+        Y: 110
+        WIDTH: 60
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+  MEMORY:
+    INTERVAL: 3
+    VIRTUAL:
+      GRAPH:
+        SHOW: true
+        X: 18
+        Y: 274
+        WIDTH: 102
+        HEIGHT: 5
+        BAR_COLOR: 167, 139, 250
+        BAR_OUTLINE: false
+        BACKGROUND_IMAGE: background.png
+      PERCENT_TEXT:
+        SHOW: true
+        SHOW_UNIT: true
+        X: 119
+        Y: 249
+        WIDTH: 44
+        HEIGHT: 20
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 167, 139, 250
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+  DISK:
+    INTERVAL: 10
+    USED:
+      GRAPH:
+        SHOW: true
+        X: 136
+        Y: 274
+        WIDTH: 104
+        HEIGHT: 5
+        BAR_COLOR: 96, 165, 250
+        BAR_OUTLINE: false
+        BACKGROUND_IMAGE: background.png
+      PERCENT_TEXT:
+        SHOW: true
+        SHOW_UNIT: true
+        X: 239
+        Y: 249
+        WIDTH: 44
+        HEIGHT: 20
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 96, 165, 250
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+  CUSTOM:
+    INTERVAL: 2
+    ActiveGameTitle:
+      TEXT:
+        SHOW: true
+        X: 28
+        Y: 4
+        WIDTH: 224
+        HEIGHT: 19
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 14
+        FONT_COLOR: 0, 240, 255
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+        MAX_WIDTH: 222
+    HardwareBottleneck:
+      TEXT:
+        SHOW: true
+        X: 282
+        Y: 5
+        WIDTH: 70
+        HEIGHT: 18
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 245, 158, 11
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+    NetworkPing:
+      TEXT:
+        SHOW: true
+        X: 373
+        Y: 5
+        WIDTH: 40
+        HEIGHT: 18
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 16, 185, 129
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+        MAX_WIDTH: 40
+    GpuVramSummary:
+      TEXT:
+        SHOW: true
+        X: 150
+        Y: 136
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    GpuClockMhz:
+      TEXT:
+        SHOW: true
+        X: 150
+        Y: 162
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    GpuWatts:
+      TEXT:
+        SHOW: true
+        X: 150
+        Y: 188
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 245, 158, 11
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    GpuFanSpeed:
+      TEXT:
+        SHOW: true
+        X: 150
+        Y: 214
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    CpuClockGhz:
+      TEXT:
+        SHOW: true
+        X: 462
+        Y: 136
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    CpuWatts:
+      TEXT:
+        SHOW: true
+        X: 462
+        Y: 162
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 245, 158, 11
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    CpuTopCoreUsage:
+      TEXT:
+        SHOW: true
+        X: 462
+        Y: 188
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    PcPowerTotal:
+      TEXT:
+        SHOW: true
+        X: 462
+        Y: 214
+        WIDTH: 84
+        HEIGHT: 21
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 16
+        FONT_COLOR: 245, 158, 11
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ra
+        ALIGN: right
+    RTSS_FPS:
+      TEXT:
+        SHOW: true
+        X: 240
+        Y: 47
+        WIDTH: 136
+        HEIGHT: 62
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 56
+        FONT_COLOR: 255, 255, 255
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ma
+        ALIGN: center
+    FrametimeMs:
+      TEXT:
+        SHOW: true
+        X: 207
+        Y: 129
+        WIDTH: 64
+        HEIGHT: 20
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 17
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ma
+        ALIGN: center
+    FpsOnePercentLow:
+      TEXT:
+        SHOW: true
+        X: 273
+        Y: 129
+        WIDTH: 64
+        HEIGHT: 20
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 17
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ma
+        ALIGN: center
+    FpsAvg:
+      TEXT:
+        SHOW: true
+        X: 207
+        Y: 165
+        WIDTH: 64
+        HEIGHT: 20
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 17
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ma
+        ALIGN: center
+    FpsStability:
+      TEXT:
+        SHOW: true
+        X: 273
+        Y: 165
+        WIDTH: 64
+        HEIGHT: 20
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 17
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: ma
+        ALIGN: center
+    GamingFrametimeGraph:
+      LINE_GRAPH:
+        SHOW: true
+        X: 174
+        Y: 190
+        WIDTH: 116
+        HEIGHT: 42
+        MIN_VALUE: 0
+        MAX_VALUE: 40
+        AUTOSCALE: false
+        LINE_COLOR: 0, 240, 255
+        LINE_WIDTH: 1
+        FILL: true
+        FILL_COLOR: [0, 240, 255, 40]
+        AXIS: false
+        BACKGROUND_IMAGE: background.png
+    RamSummaryShort:
+      TEXT:
+        SHOW: true
+        X: 18
+        Y: 284
+        WIDTH: 100
+        HEIGHT: 17
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 180, 192, 210
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+    DiskUsedSummary:
+      TEXT:
+        SHOW: true
+        X: 136
+        Y: 284
+        WIDTH: 104
+        HEIGHT: 17
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 13
+        FONT_COLOR: 180, 192, 210
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+    NetDownloadSpeed:
+      TEXT:
+        SHOW: true
+        X: 271
+        Y: 269
+        WIDTH: 80
+        HEIGHT: 18
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 14
+        FONT_COLOR: 16, 185, 129
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+    NetUploadSpeed:
+      TEXT:
+        SHOW: true
+        X: 271
+        Y: 287
+        WIDTH: 80
+        HEIGHT: 18
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 14
+        FONT_COLOR: 0, 240, 255
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+    GameSessionTime:
+      TEXT:
+        SHOW: true
+        X: 364
+        Y: 269
+        WIDTH: 98
+        HEIGHT: 22
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 20
+        FONT_COLOR: 240, 246, 252
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left
+    SystemUptimeShort:
+      TEXT:
+        SHOW: true
+        X: 378
+        Y: 291
+        WIDTH: 84
+        HEIGHT: 15
+        FONT: roboto-condensed/RobotoCondensed-Bold.ttf
+        FONT_SIZE: 12
+        FONT_COLOR: 180, 192, 210
+        BACKGROUND_IMAGE: background.png
+        ANCHOR: la
+        ALIGN: left

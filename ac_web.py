@@ -31,17 +31,41 @@ BASE_DIR = Path(__file__).resolve().parent
 LOG_DIR = BASE_DIR / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 
-if sys.stdout is None:
-    sys.stdout = open(LOG_DIR / "ac_web_stdout.log", "a", encoding="utf-8")
+from logging.handlers import RotatingFileHandler
+
+# Sin consola: pythonw.exe (stdout None) o lanzado por el watchdog (stdout -> nul).
+# En esos casos el log va a archivo; solo se escribe en pantalla si hay terminal.
+# (En Windows "nul" dice ser una consola con isatty(), por eso se mira tambien pythonw.)
+try:
+    _running_hidden = (sys.stdout is None
+                       or os.path.basename(sys.executable).lower() == "pythonw.exe"
+                       or not sys.stdout.isatty())
+except Exception:
+    _running_hidden = True
 if sys.stderr is None:
     sys.stderr = open(LOG_DIR / "ac_web_stderr.log", "a", encoding="utf-8")
+if sys.stdout is None:
+    # Los print() sueltos van al log de errores; el log principal lo gestiona
+    # RotatingFileHandler (si stdout tuviera abierto ese mismo archivo, Windows
+    # no dejaria rotarlo).
+    sys.stdout = sys.stderr
+
+if _running_hidden:
+    # Antes el log crecia sin limite (272.000 lineas con el aire sin responder).
+    _log_handler = RotatingFileHandler(LOG_DIR / "ac_web_stdout.log", maxBytes=2_000_000,
+                                       backupCount=3, encoding="utf-8", delay=True)
+else:
+    _log_handler = logging.StreamHandler(sys.stdout)
 
 logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s] [%(levelname)s] %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)]
+    handlers=[_log_handler]
 )
 _LOGGER = logging.getLogger("ac_web")
+# msmart escribe una linea INFO por cada conexion nueva ("Creating new connection..."):
+# solo nos interesan sus avisos y errores.
+logging.getLogger("msmart").setLevel(logging.WARNING)
 
 BASE_DIR = Path(__file__).resolve().parent
 CREDS_PATH = BASE_DIR / "library" / "midea_ac_credentials.json"
@@ -141,7 +165,7 @@ def _load_creds() -> dict:
     """Carga credenciales del AC: primero variables de entorno, luego JSON."""
     env = {k: os.environ.get(k) for k in ("AC_IP", "AC_PORT", "AC_DEVICE_ID", "AC_TOKEN", "AC_KEY")}
     if all(env.values()):
-        _LOGGER.info("Credenciales AC cargadas desde variables de entorno")
+        _LOGGER.debug("Credenciales AC cargadas desde variables de entorno")
         return {
             "ip": env["AC_IP"],
             "port": int(env["AC_PORT"]),
@@ -151,7 +175,7 @@ def _load_creds() -> dict:
         }
     try:
         with open(CREDS_PATH) as f:
-            _LOGGER.info("Credenciales AC cargadas desde %s", CREDS_PATH)
+            _LOGGER.debug("Credenciales AC cargadas desde %s", CREDS_PATH)
             return json.load(f)
     except FileNotFoundError:
         raise RuntimeError(
@@ -164,14 +188,22 @@ async def _get_device() -> AirConditioner:
     global _device
     async with _device_lock:
         if _device is None:
+            if time.time() < _next_attempt:
+                raise RuntimeError("El aire no responde (en espera antes de reintentar)")
             creds = _load_creds()
-            _device = AirConditioner(
+            dev = AirConditioner(
                 ip=creds["ip"],
                 device_id=creds["device_id"],
                 port=creds["port"],
             )
-            await _device.authenticate(token=creds["token"], key=creds["key"])
-            _device.enable_energy_usage_requests = True
+            try:
+                await dev.authenticate(token=creds["token"], key=creds["key"])
+            except Exception as e:
+                _register_result(False)
+                _LOGGER.debug("AC authenticate error: %s", e)
+                raise
+            dev.enable_energy_usage_requests = True
+            _device = dev
             _LOGGER.info("AC autenticado exitosamente")
         return _device
 
@@ -180,6 +212,55 @@ _last_refresh_time = 0.0
 _cached_status = None
 _CACHE_TTL = 3.0
 
+# --- Espera creciente cuando el aire no responde ------------------------------
+# La pantalla pide /api/status cada pocos segundos. Si el aire no contesta
+# (modulo WiFi colgado, sin corriente...), no tiene sentido intentarlo en cada
+# peticion: se espera 5 s, 10 s, 20 s... hasta 5 min entre intentos, y mientras
+# tanto se devuelve el ultimo estado conocido marcado como "online": False.
+_BACKOFF_MIN = 5.0
+_BACKOFF_MAX = 300.0
+_offline_since = None     # time.time() del primer fallo seguido, o None si responde
+_offline_failures = 0
+_next_attempt = 0.0       # no volver a contactar con el aire antes de esta hora
+_last_offline_log = 0.0
+_OFFLINE_LOG_EVERY = 600.0  # recordatorio en el log cada 10 min mientras siga caido
+
+
+def _register_result(online: bool):
+    """Actualiza el estado de disponibilidad del aire tras cada intento."""
+    global _offline_since, _offline_failures, _next_attempt, _last_offline_log
+    now = time.time()
+    if online:
+        if _offline_since is not None:
+            _LOGGER.info("El aire vuelve a responder tras %d s sin conexion (%d intentos fallidos)",
+                         int(now - _offline_since), _offline_failures)
+        _offline_since = None
+        _offline_failures = 0
+        _next_attempt = 0.0
+        return
+    _offline_failures += 1
+    wait = min(_BACKOFF_MAX, _BACKOFF_MIN * (2 ** (_offline_failures - 1)))
+    _next_attempt = now + wait
+    if _offline_since is None:
+        _offline_since = now
+        _last_offline_log = now
+        _LOGGER.warning("El aire no responde; se reintentara con espera creciente (hasta %d s)",
+                        int(_BACKOFF_MAX))
+    elif now - _last_offline_log >= _OFFLINE_LOG_EVERY:
+        _last_offline_log = now
+        _LOGGER.warning("El aire sigue sin responder desde hace %d min (%d intentos). Proximo intento en %d s",
+                        int((now - _offline_since) / 60), _offline_failures, int(wait))
+
+
+def _with_availability(status: Optional[dict]) -> Optional[dict]:
+    if status is None:
+        return None
+    out = dict(status)
+    out["online"] = _offline_since is None
+    if _offline_since is not None:
+        out["offline_since"] = int(_offline_since)
+    return out
+
 
 async def _refresh(force: bool = False):
     global _device, _last_refresh_time, _cached_status
@@ -187,13 +268,19 @@ async def _refresh(force: bool = False):
     now = time.time()
     if not force and _cached_status and (now - _last_refresh_time) < _CACHE_TTL:
         return dev
+    if not force and now < _next_attempt:
+        return dev  # en espera: no molestar al aire, se usa el ultimo estado
     async with _device_lock:
         try:
             await dev.refresh()
             _last_refresh_time = time.time()
-            _cached_status = _status_dict(dev)
+            # msmart no lanza excepcion si no hay respuesta: lo indica con dev.online
+            _register_result(bool(dev.online))
+            if dev.online or _cached_status is None:
+                _cached_status = _status_dict(dev)
         except Exception as e:
-            _LOGGER.warning("AC refresh error: %s", e)
+            _register_result(False)
+            _LOGGER.debug("AC refresh error: %s", e)
     return dev
 
 
@@ -203,11 +290,15 @@ async def _apply():
     async with _device_lock:
         try:
             await dev.apply()
-            _last_refresh_time = time.time()
-            _cached_status = _status_dict(dev)
         except Exception as e:
+            _register_result(False)
             _LOGGER.warning("AC apply error: %s", e)
             raise
+        _register_result(bool(dev.online))
+        if not dev.online:
+            raise RuntimeError("El aire no responde; la orden no se ha podido enviar")
+        _last_refresh_time = time.time()
+        _cached_status = _status_dict(dev)
 
 
 def _status_dict(dev):
@@ -243,10 +334,10 @@ async def index():
 async def api_status():
     try:
         dev = await _refresh()
-        return {"status": _cached_status or _status_dict(dev)}
+        return {"status": _with_availability(_cached_status or _status_dict(dev))}
     except Exception as e:
         if _cached_status:
-            return {"status": _cached_status}
+            return {"status": _with_availability(_cached_status)}
         return {"error": str(e)}
 
 
@@ -452,4 +543,5 @@ if __name__ == "__main__":
     port = int(os.environ.get("AC_WEB_PORT", "8080"))
     _LOGGER.info("=== AC Midea Web Control ===")
     _LOGGER.info("Escuchando en http://%s:%d (requiere token Bearer)", host, port)
-    uvicorn.run(app, host=host, port=port, log_config=None)
+    # Eco-mode: sin access_log (antes 1 linea por request -> ac_web_stdout.log de 47 MB)
+    uvicorn.run(app, host=host, port=port, log_config=None, access_log=False, log_level="warning")

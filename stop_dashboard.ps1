@@ -1,19 +1,4 @@
-# Detiene el Dashboard, AC web, Charo (daemon de voz) y Telegram Gateway
-
-$targets = @('dashboard.py', 'ac_web.py', 'gemini_voice_daemon.py', 'telegram_gateway.py')
-
-foreach ($t in $targets) {
-    $procs = Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue
-    foreach ($p in $procs) {
-        if ($p.CommandLine -and $p.CommandLine -like "*$t*") {
-            try {
-                Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
-                Write-Host "Detenido: $t (PID $($p.ProcessId))"
-            } catch {
-                Write-Host "No se pudo detener $t (PID $($p.ProcessId)): $_"
-            }
-        }
-    }
-}
-Start-Sleep -Seconds 1
-Write-Host 'Dashboard detenido.'
+# Compatibility for existing Start menu shortcuts. Dashboard is a separate project.
+$target = Join-Path (Split-Path -Parent $PSScriptRoot) 'smart-home-dashboard\stop_dashboard.ps1'
+if (-not (Test-Path -LiteralPath $target)) { throw "No se encuentra el dashboard separado: $target" }
+& $target

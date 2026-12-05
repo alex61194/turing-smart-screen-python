@@ -92,6 +92,8 @@ class Display:
         if config.CONFIG_DATA["display"]["REVISION"] == "A":
             self.lcd = LcdCommRevA(com_port=config.CONFIG_DATA['config']['COM_PORT'],
                                    update_queue=config.update_queue)
+            self.lcd.partial_updates = config.CONFIG_DATA['display'].get('PARTIAL_UPDATES', True)
+            self.lcd.partial_band_height = config.CONFIG_DATA['display'].get('PARTIAL_BAND_HEIGHT', 20)
         elif config.CONFIG_DATA["display"]["REVISION"] == "B":
             self.lcd = LcdCommRevB(com_port=config.CONFIG_DATA['config']['COM_PORT'],
                                    update_queue=config.update_queue)
@@ -114,7 +116,7 @@ class Display:
             # Simulated display: always set width/height from theme
             self.lcd = LcdSimulated(display_width=width, display_height=height)
         else:
-            logger.error("Unknown display revision '", config.CONFIG_DATA["display"]["REVISION"], "'")
+            logger.error(f"Unknown display revision '{config.CONFIG_DATA['display']['REVISION']}'")
 
     def initialize_display(self):
         # Reset screen in case it was in an unstable state (screen is also cleared)
@@ -195,6 +197,7 @@ class Display:
             pass
 
     def display_static_images(self):
+        self.lcd.text_bbox_cache.clear()
         if config.THEME_DATA.get('static_images', False):
             for image in config.THEME_DATA['static_images']:
                 logger.debug(f"Drawing Image: {image}")

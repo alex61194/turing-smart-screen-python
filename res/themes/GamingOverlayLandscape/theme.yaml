@@ -313,7 +313,7 @@ static_text:
     BACKGROUND_IMAGE: background.png
 STATS:
   DATE:
-    INTERVAL: 60
+    INTERVAL: 30
     HOUR:
       TEXT:
         SHOW: true
@@ -327,10 +327,11 @@ STATS:
         BACKGROUND_IMAGE: background.png
         ANCHOR: rt
         ALIGN: right
+        FORMAT: short
   GPU:
-    INTERVAL: 1
+    INTERVAL: 3
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -354,7 +355,7 @@ STATS:
         BAR_OUTLINE: false
         BACKGROUND_IMAGE: background.png
     TEMPERATURE:
-      INTERVAL: 2
+      INTERVAL: 5
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -369,9 +370,9 @@ STATS:
         ANCHOR: rt
         ALIGN: right
   CPU:
-    INTERVAL: 1
+    INTERVAL: 3
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -395,7 +396,7 @@ STATS:
         BAR_OUTLINE: false
         BACKGROUND_IMAGE: background.png
     TEMPERATURE:
-      INTERVAL: 2
+      INTERVAL: 5
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -410,9 +411,9 @@ STATS:
         ANCHOR: rt
         ALIGN: right
   MEMORY:
-    INTERVAL: 1
+    INTERVAL: 3
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 3
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -459,9 +460,9 @@ STATS:
         ANCHOR: rt
         ALIGN: right
   DISK:
-    INTERVAL: 1
+    INTERVAL: 5
     PERCENTAGE:
-      INTERVAL: 1
+      INTERVAL: 5
       TEXT:
         SHOW: true
         SHOW_UNIT: true
@@ -508,7 +509,7 @@ STATS:
         ANCHOR: rt
         ALIGN: right
   CUSTOM:
-    INTERVAL: 1
+    INTERVAL: 2
     ActiveGameTitle:
       TEXT:
         SHOW: true

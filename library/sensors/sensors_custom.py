@@ -420,6 +420,24 @@ class _MideaACMonitor:
         return self._ready.is_set()
 
 
+class _TimedHistory:
+    """Historial de tamano fijo para LINE_GRAPH que guarda como mucho una muestra cada period_s."""
+
+    def __init__(self, size: int, period_s: float):
+        self._values = deque([math.nan] * size, maxlen=size)
+        self._period_s = period_s
+        self._last_t = 0.0
+
+    def add(self, value: float):
+        now = time.monotonic()
+        if now - self._last_t >= self._period_s:
+            self._last_t = now
+            self._values.append(value)
+
+    def values(self) -> List[float]:
+        return list(self._values)
+
+
 class _MideaACBase(CustomDataSource):
     _monitor_started = False
 
@@ -439,14 +457,24 @@ class _MideaACBase(CustomDataSource):
 
 
 class MideaACIndoorTemp(_MideaACBase):
+    # Historial para LINE_GRAPH: una muestra por minuto, ultima hora.
+    # Es de clase porque stats.py crea una instancia nueva en cada refresco.
+    _history = _TimedHistory(size=60, period_s=60.0)
+
     def as_numeric(self) -> float:
-        return self._monitor.get("indoor_temperature") or 0.0
+        val = self._monitor.get("indoor_temperature")
+        if val is not None:
+            MideaACIndoorTemp._history.add(float(val))
+        return val or 0.0
 
     def as_string(self) -> str:
         val = self._monitor.get("indoor_temperature")
         if val is None:
             return "--°C"
         return f"{val:.0f}°C"
+
+    def last_values(self) -> List[float]:
+        return MideaACIndoorTemp._history.values()
 
 
 class MideaACOutdoorTemp(_MideaACBase):
@@ -653,18 +681,34 @@ class _FusionSolarMonitor:
         self._running = False
         self._thread = None
         self._cache = {
-            "generation_w": 2710.0,
-            "generation_today_kwh": 4.82,
-            "generation_total_kwh": 36128.0,
-            "consumption_today_kwh": 6.5,
-            "consumption_w": 1400.0,
-            "surplus_w": 1310.0,
+            "generation_w": 0.0,
+            "generation_today_kwh": 0.0,
+            "generation_total_kwh": 0.0,
+            "consumption_today_kwh": 0.0,
+            "consumption_w": 0.0,
+            "surplus_w": 0.0,
+            "grid_w": 0.0,
+            "v": 0.0,
+            "i": 0.0,
+            "source": "Iniciando...",
+            "_ts": 0.0,
         }
         self._cache_lock = threading.Lock()
         self._ready = threading.Event()
-        self._station_dn = None
         self._session = requests.Session()
+        self._client = None
+        self._last_cloud_poll = 0.0
+        self._last_house_ts = 0.0
         self._load_disk_cache()
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                from library.sensors.fusionsolar_client import FusionSolarClient
+                self._client = FusionSolarClient()
+            except Exception as e:
+                _AC_LOGGER.warning("Could not initialize FusionSolarClient: %s", e)
+        return self._client
 
     def _load_disk_cache(self):
         try:
@@ -672,19 +716,22 @@ class _FusionSolarMonitor:
                 with open(self._CACHE_FILE, "r", encoding="utf-8") as f:
                     saved = json.load(f)
                     if isinstance(saved, dict) and saved.get("generation_w") is not None:
-                        # Stale / Nighttime check
                         hour = time.localtime().tm_hour
-                        cache_ts = saved.get("_ts", 0)
+                        cache_ts = float(saved.get("_ts", 0))
                         is_night = (hour < 7 or hour >= 21)
-                        is_stale = (time.time() - cache_ts > 900) if cache_ts else True
+                        is_stale = (time.time() - cache_ts > 1800) if cache_ts else True
                         
-                        if is_night or is_stale:
+                        if is_night:
+                            saved["generation_w"] = 0.0
+                            saved["surplus_w"] = 0.0
+                        elif is_stale:
                             saved["generation_w"] = 0.0
                             saved["surplus_w"] = 0.0
                             
                         with self._cache_lock:
                             self._cache.update(saved)
-                        self._ready.set()
+                        if not is_stale or is_night:
+                            self._ready.set()
         except Exception:
             pass
 
@@ -705,72 +752,96 @@ class _FusionSolarMonitor:
                     cls._instance = cls()
         return cls._instance
 
+    def _accumulate_consumption(self, house_w, ts):
+        """El Modbus no da consumo diario: se integra house_w y se reinicia a medianoche."""
+        today = time.strftime("%Y-%m-%d", time.localtime(ts))
+        with self._cache_lock:
+            if self._cache.get("consumption_date") != today:
+                self._cache["consumption_date"] = today
+                self._cache["consumption_today_kwh"] = 0.0
+                self._last_house_ts = 0.0
+            dt = ts - self._last_house_ts
+            # Huecos > 60s (bridge caido) no se estiman; dt == 0 es la misma lectura repetida
+            if self._last_house_ts and 0 < dt <= 60:
+                self._cache["consumption_today_kwh"] = (
+                    float(self._cache.get("consumption_today_kwh") or 0.0) + house_w * dt / 3_600_000)
+            if dt != 0:
+                self._last_house_ts = ts
+
     def get(self, key):
         with self._cache_lock:
             return self._cache.get(key)
 
-    def _update_cache_from_kpi(self, data):
+    def get_data(self):
         with self._cache_lock:
-            kw = float(data.get("currentPower") or 0)
-            self._cache["generation_w"] = kw * 1000.0
-            self._cache["generation_today_kwh"] = float(data.get("dailyEnergy") or 0)
-            self._cache["generation_total_kwh"] = float(data.get("cumulativeEnergy") or 0)
-            self._cache["consumption_today_kwh"] = float(data.get("dailyUseEnergy") or 0)
-        self._ready.set()
-        self._save_disk_cache()
-
-    def _update_cache_from_eflow(self, data):
-        flow_data = data.get("flow", {})
-        load_w = 0.0
-        pv_w = 0.0
-        for node in flow_data.get("nodes", []):
-            nid = node.get("id")
-            val = node.get("value")
-            if nid == "5" and val is not None:
-                load_w = float(val) * 1000.0
-            elif nid == "0" and val is not None:
-                pv_w = float(val) * 1000.0
-        with self._cache_lock:
-            if load_w > 0:
-                self._cache["consumption_w"] = load_w
-            if pv_w > 0:
-                self._cache["generation_w"] = pv_w
-            self._cache["surplus_w"] = self._cache["generation_w"] - self._cache["consumption_w"]
-        self._ready.set()
-        self._save_disk_cache()
+            return dict(self._cache)
 
     def _run(self):
-        _AC_LOGGER.info("Starting FusionSolar standalone bridge monitor...")
+        _AC_LOGGER.info("Starting FusionSolar dual-source monitor...")
 
         while self._running:
-            # 1. Local Modbus solar bridge on port 65000
+            hour = time.localtime().tm_hour
+            is_night = (hour < 7 or hour >= 21)
+
+            # 1. Direct local Modbus solar bridge on port 65000
+            bridge_ok = False
             try:
-                r_sb = self._session.get("http://127.0.0.1:65000", timeout=4.0)
+                r_sb = self._session.get("http://127.0.0.1:65000", timeout=2.0)
                 if r_sb.status_code == 200:
                     d_sb = r_sb.json()
-                    if d_sb.get("state") in ("ok", "retrying") and "pv_w" in d_sb:
+                    if d_sb.get("state") == "ok" and "pv_w" in d_sb and 0 <= time.time() - float(d_sb.get("_ts", 0)) <= 30:
+                        self._accumulate_consumption(float(d_sb.get("house_w") or 0), float(d_sb["_ts"]))
                         with self._cache_lock:
                             self._cache["generation_w"] = float(d_sb.get("pv_w") or 0)
                             self._cache["consumption_w"] = float(d_sb.get("house_w") or 0)
                             self._cache["surplus_w"] = float(d_sb.get("surplus_w") or 0)
+                            self._cache["grid_w"] = -float(d_sb.get("grid_w") or 0)
                             self._cache["generation_today_kwh"] = float(d_sb.get("daily_kwh") or 0)
                             self._cache["generation_total_kwh"] = float(d_sb.get("total_kwh") or 0)
+                            self._cache["v"] = float(d_sb.get("v") or 0.0)
+                            self._cache["i"] = float(d_sb.get("i") or 0.0)
+                            self._cache["source"] = "Modbus SUN2000"
+                            self._cache["_ts"] = float(d_sb["_ts"])
                         self._ready.set()
                         self._save_disk_cache()
+                        bridge_ok = True
                         time.sleep(3)
                         continue
             except Exception as sb_err:
                 _AC_LOGGER.debug("Solar bridge poll notice: %s", sb_err)
 
-            # 2. Fallback to reading disk cache if bridge is temporarily offline
-            self._load_disk_cache()
-            hour = time.localtime().tm_hour
-            if hour < 7 or hour >= 21:
+            # 2. Local bridge not available; check FusionSolar Cloud fallback
+            if not bridge_ok:
+                if is_night:
+                    with self._cache_lock:
+                        self._cache["generation_w"] = 0.0
+                        self._cache["surplus_w"] = 0.0
+                    self._save_disk_cache()
+                    time.sleep(10)
+                    continue
+
+                now = time.time()
                 with self._cache_lock:
-                    self._cache["generation_w"] = 0.0
-                    self._cache["surplus_w"] = 0.0
-            self._ready.set()
-            time.sleep(3)
+                    cache_age = now - float(self._cache.get("_ts", 0))
+
+                # Poll cloud if > 120s since last poll or cache is older than 180s
+                if (now - self._last_cloud_poll >= 120) or cache_age > 180:
+                    self._last_cloud_poll = now
+                    client = self._get_client()
+                    if client:
+                        try:
+                            cloud_data = client.fetch_data()
+                            if cloud_data and isinstance(cloud_data, dict):
+                                with self._cache_lock:
+                                    self._cache.update(cloud_data)
+                                    self._cache["consumption_date"] = time.strftime("%Y-%m-%d")
+                                self._ready.set()
+                                self._save_disk_cache()
+                                _AC_LOGGER.info("FusionSolar Cloud poll success: %s W PV", cloud_data.get("generation_w"))
+                        except Exception as c_err:
+                            _AC_LOGGER.warning("FusionSolar Cloud fetch error: %s", c_err)
+
+            time.sleep(4)
 
         _AC_LOGGER.info("FusionSolar monitor stopped")
 
@@ -786,7 +857,24 @@ class _FusionSolarMonitor:
 
     @property
     def ready(self):
-        return self._ready.is_set()
+        with self._cache_lock:
+            ts = float(self._cache.get("_ts", 0))
+            gen = self._cache.get("generation_w")
+        if not self._ready.is_set():
+            return False
+        hour = time.localtime().tm_hour
+        if hour < 7 or hour >= 21:
+            # De noche el inversor se apaga: vale el ultimo dato, pero solo si es de hoy
+            return time.strftime("%Y-%m-%d", time.localtime(ts)) == time.strftime("%Y-%m-%d")
+        age = time.time() - ts
+        return (0 <= age <= 1200) and (gen is not None)
+
+    @property
+    def fresh(self):
+        """Dato instantaneo reciente (<20 min), tambien de noche."""
+        with self._cache_lock:
+            ts = float(self._cache.get("_ts", 0))
+        return self._ready.is_set() and 0 <= time.time() - ts <= 1200
 
 
 class _FusionSolarBase(CustomDataSource):
@@ -851,7 +939,7 @@ class SolarConsumption(_FusionSolarBase):
 
     def as_string(self) -> str:
         w = self._monitor.get("consumption_w")
-        if not self._monitor.ready or w is None:
+        if not self._monitor.fresh or w is None:
             return "-- W"
         if w <= 0:
             return "0 W"
@@ -907,6 +995,68 @@ class SolarMoney(_FusionSolarBase):
             cost_ph = -surplus_kw * GRID_PRICE
             return f"-{cost_ph:.2f}€/h"
         return "0.00€/h"
+
+
+class SolarGridPower(_FusionSolarBase):
+    """Potencia intercambiada con la red, sin signo (el color y SolarGridDirection indican el sentido)."""
+
+    def as_numeric(self) -> float:
+        return float(self._monitor.get("surplus_w") or 0.0)
+
+    def as_string(self) -> str:
+        w = self._monitor.get("surplus_w")
+        if not self._monitor.ready or w is None:
+            return "-- W"
+        w = abs(float(w))
+        if w < 1000:
+            return f"{w:.0f} W"
+        return f"{w / 1000:.2f} kW"
+
+
+class SolarGridDirection(_FusionSolarBase):
+    def as_numeric(self) -> float:
+        return float(self._monitor.get("surplus_w") or 0.0)
+
+    def as_string(self) -> str:
+        w = self._monitor.get("surplus_w") or 0.0
+        if w > 0:
+            return "A RED"
+        if w < 0:
+            return "DE RED"
+        return "RED"
+
+
+class SolarBalanceArrow(_FusionSolarBase):
+    """Flecha del balance: ▲ exportando, ▼ importando (usar con una fuente que tenga los glifos, p. ej. JetBrains Mono)."""
+
+    def as_numeric(self) -> float:
+        return float(self._monitor.get("surplus_w") or 0.0)
+
+    def as_string(self) -> str:
+        w = self._monitor.get("surplus_w") or 0.0
+        if w > 0:
+            return "▲"
+        if w < 0:
+            return "▼"
+        return "•"
+
+
+class SolarSelfConsumption(_FusionSolarBase):
+    """Porcentaje de la generacion solar que se consume en casa (autoconsumo)."""
+
+    def as_numeric(self) -> float:
+        gen = float(self._monitor.get("generation_w") or 0.0)
+        house = float(self._monitor.get("consumption_w") or 0.0)
+        if gen <= 0:
+            return 0.0
+        return min(100.0, house / gen * 100.0)
+
+    def as_string(self) -> str:
+        if not self._monitor.ready:
+            return "--%"
+        if float(self._monitor.get("generation_w") or 0.0) <= 0:
+            return "--%"
+        return f"{self.as_numeric():.0f}%"
 
 
 # ---------------------------------------------------------------------------
@@ -1221,11 +1371,15 @@ class MediaNowPlaying(CustomDataSource):
             return ""
         try:
             import unicodedata
-            charmap = {'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE'}
-            for k, v in charmap.items():
-                text = text.replace(k, v)
-            text = ''.join(c for c in unicodedata.normalize('NFD', text) if unicodedata.category(c) != 'Mn')
-            return text.strip()
+            # Latin-1 y Latin Extended-A (ñ, tildes, ç, ł, ø...) estan en las fuentes de los temas:
+            # se conservan. Solo se quitan los diacriticos de letras fuera de ese rango.
+            out = []
+            for c in unicodedata.normalize('NFC', text):
+                if ord(c) < 0x180:
+                    out.append(c)
+                else:
+                    out.append(''.join(d for d in unicodedata.normalize('NFD', c) if unicodedata.category(d) != 'Mn'))
+            return ''.join(out).strip()
         except Exception:
             return text.strip()
 
@@ -2009,12 +2163,25 @@ class _NetSpeedMonitor:
 
     def _loop(self):
         import psutil
-        last_io = psutil.net_io_counters()
+        last_io = None
         last_t = time.monotonic()
         while self._running:
-            time.sleep(1.0)
+            # psutil.net_io_counters() can fail transiently on Windows (e.g.
+            # "GetAdaptersAddresses() syscall failed" when resuming from sleep).
+            # An uncaught error here used to kill the thread and freeze the
+            # speed values until the app was restarted.
+            try:
+                curr_io = psutil.net_io_counters()
+            except Exception as e:
+                logger.debug(f"net_io_counters failed, retrying: {e}")
+                last_io = None
+                time.sleep(2.0)
+                continue
             now = time.monotonic()
-            curr_io = psutil.net_io_counters()
+            if last_io is None:
+                last_io, last_t = curr_io, now
+                time.sleep(1.0)
+                continue
             dt = max(0.1, now - last_t)
             self._dl_rate = max(0.0, (curr_io.bytes_recv - last_io.bytes_recv) / dt)
             self._ul_rate = max(0.0, (curr_io.bytes_sent - last_io.bytes_sent) / dt)
@@ -2022,6 +2189,7 @@ class _NetSpeedMonitor:
             self._ul_str = self._format(self._ul_rate)
             last_io = curr_io
             last_t = now
+            time.sleep(1.0)
 
     def start(self):
         if not self._running:
@@ -2037,22 +2205,180 @@ class _NetSpeedMonitor:
 
 
 class NetDownloadSpeed(CustomDataSource):
+    # Historial en KB/s para LINE_GRAPH (una muestra por refresco, ~2 min)
+    _history = _TimedHistory(size=40, period_s=2.0)
+
     def as_numeric(self) -> float:
-        return _NetSpeedMonitor.get_instance()._dl_rate
+        rate = _NetSpeedMonitor.get_instance()._dl_rate
+        NetDownloadSpeed._history.add(rate / 1024.0)
+        return rate
 
     def as_string(self) -> str:
         return _NetSpeedMonitor.get_instance().get_download()
 
     def last_values(self) -> List[float]:
-        pass
+        return NetDownloadSpeed._history.values()
 
 
 class NetUploadSpeed(CustomDataSource):
+    _history = _TimedHistory(size=40, period_s=2.0)
+
     def as_numeric(self) -> float:
-        return _NetSpeedMonitor.get_instance()._ul_rate
+        rate = _NetSpeedMonitor.get_instance()._ul_rate
+        NetUploadSpeed._history.add(rate / 1024.0)
+        return rate
 
     def as_string(self) -> str:
         return _NetSpeedMonitor.get_instance().get_upload()
+
+    def last_values(self) -> List[float]:
+        return NetUploadSpeed._history.values()
+
+
+class DiskUsedSummary(CustomDataSource):
+    """Espacio USADO/total de C: (DiskSummary devuelve libre/total, que junto a una barra de uso confunde)."""
+
+    def as_numeric(self) -> float:
+        try:
+            import shutil
+            total, used, free = shutil.disk_usage("C:\\")
+            return (used / total) * 100.0 if total > 0 else 0.0
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            import shutil
+            total, used, free = shutil.disk_usage("C:\\")
+            if total > 0:
+                return f"{used / (1024.0 ** 3):.0f}/{total / (1024.0 ** 3):.0f} GB"
+        except Exception:
+            pass
+        return "---/--- GB"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+def _ram_gb():
+    import psutil
+    vm = psutil.virtual_memory()
+    return (vm.total - vm.available) / (1024.0 ** 3), vm.available / (1024.0 ** 3), vm.percent
+
+
+def _disk_gb():
+    import shutil
+    total, used, free = shutil.disk_usage("C:\\")
+    return used / (1024.0 ** 3), free / (1024.0 ** 3), (used / total * 100.0) if total else 0.0
+
+
+class RamUsedGB(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            return _ram_gb()[2]
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            return f"{_ram_gb()[0]:.1f} GB usada"
+        except Exception:
+            return "-- GB usada"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class RamFreeGB(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            return _ram_gb()[1]
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            return f"{_ram_gb()[1]:.1f} GB libre"
+        except Exception:
+            return "-- GB libre"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class DiskUsedGB(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            return _disk_gb()[2]
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            return f"{_disk_gb()[0]:.0f} GB usado"
+        except Exception:
+            return "-- GB usado"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class DiskFreeGB(CustomDataSource):
+    def as_numeric(self) -> float:
+        try:
+            return _disk_gb()[1]
+        except Exception:
+            return 0.0
+
+    def as_string(self) -> str:
+        try:
+            return f"{_disk_gb()[1]:.0f} GB libre"
+        except Exception:
+            return "-- GB libre"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class GameSessionTime(CustomDataSource):
+    """Tiempo jugando a la partida actual: empieza al detectar FPS y se reinicia tras 2 min sin juego."""
+    _start = None
+    _last_seen = 0.0
+
+    def as_numeric(self) -> float:
+        try:
+            import library.rtss_osd as rtss
+            fps = rtss.read_fps()
+        except Exception:
+            fps = 0
+        now = time.monotonic()
+        if fps > 0:
+            if GameSessionTime._start is None or now - GameSessionTime._last_seen > 120:
+                GameSessionTime._start = now
+            GameSessionTime._last_seen = now
+        elif GameSessionTime._start is not None and now - GameSessionTime._last_seen > 120:
+            GameSessionTime._start = None
+        return 0.0 if GameSessionTime._start is None else now - GameSessionTime._start
+
+    def as_string(self) -> str:
+        secs = int(self.as_numeric())
+        if GameSessionTime._start is None:
+            return "SIN JUEGO"
+        return f"{secs // 3600}h {(secs % 3600) // 60:02d}m"
+
+    def last_values(self) -> List[float]:
+        pass
+
+
+class PcPowerTotal(CustomDataSource):
+    """Consumo total aproximado del PC: CPU + GPU (W)."""
+
+    def as_numeric(self) -> float:
+        return CpuWatts().as_numeric() + GpuWatts().as_numeric()
+
+    def as_string(self) -> str:
+        w = self.as_numeric()
+        return f"{w:.0f} W" if w > 0 else "-- W"
 
     def last_values(self) -> List[float]:
         pass

@@ -1,0 +1,2 @@
+Herramientas de diseño de los temas personalizados. Los generadores resuelven res/ desde la raíz de Turing y pueden ejecutarse desde cualquier carpeta. No forman parte del arranque de la pantalla.
+Los originales anteriores a esta adaptación están en turing-archivo-20261009/limpieza-redundantes/originales-diseno/.
