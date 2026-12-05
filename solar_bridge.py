@@ -40,6 +40,36 @@ cache = {
 }
 lock = threading.Lock()
 
+
+# --- Autenticacion para operaciones de escritura ---
+# Mismo token que ac_web.py: variable de entorno AC_WEB_TOKEN o WEB_TOKEN.txt.
+# Se envia en la cabecera "Authorization: Bearer <token>" (o "X-Auth-Token").
+import hmac as _hmac
+
+
+def _load_auth_token():
+    tok = os.environ.get("AC_WEB_TOKEN", "").strip()
+    if not tok:
+        try:
+            with open(os.path.join(str(BASE_DIR), "WEB_TOKEN.txt"), "r", encoding="utf-8") as f:
+                tok = f.read().strip()
+        except OSError:
+            tok = ""
+    return tok
+
+
+AUTH_TOKEN = _load_auth_token()
+
+
+def _is_authorized(handler):
+    if not AUTH_TOKEN:
+        return False  # sin token configurado, las escrituras quedan desactivadas
+    provided = handler.headers.get("X-Auth-Token", "")
+    auth = handler.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        provided = auth[7:].strip()
+    return bool(provided) and _hmac.compare_digest(provided.encode(), AUTH_TOKEN.encode())
+
 _CF = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
 
 WLAN_PROFILE = "SUN2000-102090021088"
@@ -269,7 +299,7 @@ class H(BaseHTTPRequestHandler):
         qs = up.urlparse(self.path).query
         q = up.parse_qs(qs)
         if path == "/write":
-            if q.get("key", [""])[0] != "h4ck":
+            if not _is_authorized(self):
                 self._json({"error": "forbidden"}, 403)
                 return
             addr_s = q.get("addr", [""])[0]
@@ -315,14 +345,16 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, X-Auth-Token, Content-Type")
         self.end_headers()
 
     def log_message(self, *a):
         pass
 
 if __name__ == "__main__":
-    BIND_HOST = os.environ.get("BIND_HOST", "0.0.0.0")
+    # Solo local por defecto (el unico consumidor es sensors_custom en 127.0.0.1).
+    # Para exponerlo en la red: BIND_HOST=0.0.0.0
+    BIND_HOST = os.environ.get("BIND_HOST", "127.0.0.1")
     threading.Thread(target=keepalive, daemon=True, name="WiFiKeepalive").start()
     threading.Thread(target=reader, daemon=True, name="ModbusReader").start()
     logger.info(f"Solar HTTP server listening on {BIND_HOST}:{HTTP_PORT}")

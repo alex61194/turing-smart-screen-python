@@ -34,14 +34,14 @@ GPUtil~=1.4.0; python_version < "3.12"
 GPUtil @ git+https://github.com/mathoudebine/gputil.git@1.4.1-py3.13 ; python_version >= "3.12"
 
 # Midea AC control (local LAN) - usado por ac_web.py y sensors_custom.py
-msmart-ng~=2026.7.0; sys_platform=="win32"
+msmart-ng~=2026.11.1; sys_platform=="win32"  # no instalar a la vez el paquete antiguo "msmart" (misma carpeta)
 
 # Web interface for AC control (ac_web.py)
 fastapi~=0.141.1; sys_platform=="win32"
 uvicorn~=0.52.3; sys_platform=="win32"
 
 # Tuya/SmartLife lights control (lights_bridge.py) - local LAN
-tinytuya~=1.19.0; sys_platform=="win32"
+tinytuya~=1.21.2; sys_platform=="win32"
 
 # FusionSolar scraping (sensors_custom.py) - requiere además: playwright install
 playwright~=1.62.0; sys_platform=="win32"

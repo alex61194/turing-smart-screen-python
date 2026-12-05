@@ -53,7 +53,7 @@ try:
 
         # Single-instance application guard to prevent duplicate tray icons / COM port conflicts
         _instance_mutex = win32event.CreateMutex(None, False, "Global\\TuringSmartScreen_SingleInstance_Mutex")
-        if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+        if win32api.GetLastError() in (winerror.ERROR_ALREADY_EXISTS, 5):  # 5 = ACCESS_DENIED (otra instancia con mas privilegios)
             logger.warning("Another instance of Turing Smart Screen is already running. Exiting cleanly.")
             sys.exit(0)
     import library.scheduler as scheduler
@@ -92,6 +92,9 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         import ctypes
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        # OJO: nombre DISTINTO al _instance_mutex de arriba a proposito.
+        # CreateMutex con el mismo nombre en el MISMO proceso devuelve
+        # ERROR_ALREADY_EXISTS (por eso unificarlos mataba cada arranque).
         _main_mutex = kernel32.CreateMutexW(None, False, "Global\\TuringMain_SingleInstance_Mutex")
         if ctypes.get_last_error() in (183, 5):  # ERROR_ALREADY_EXISTS or ACCESS_DENIED
             logger.warning("Another instance of Turing main.py is already running. Exiting.")
@@ -104,30 +107,70 @@ if __name__ == "__main__":
 
 
     def wait_for_empty_queue(timeout: float = 1.5):
-        # Waiting for pending requests to be sent to display
-        logger.info("Waiting for pending requests to be sent to display (%.1fs max)..." % timeout)
+        logger.info("Waiting for LCD work to finish (%.1fs max)..." % timeout)
+        deadline = time.monotonic() + timeout
+        while not scheduler.is_queue_empty():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(0.05, remaining))
+        return True
 
-        wait_time = 0.0
-        while not scheduler.is_queue_empty() and wait_time < timeout:
-            time.sleep(0.05)
-            wait_time = wait_time + 0.05
+    _clean_stop_lock = threading.Lock()
 
-        logger.debug("(Waited %.1fs)" % wait_time)
+    def _stop_display_workers(timeout: float = 2.5) -> bool:
+        """Stop existing display workers without creating/importing new instances."""
+        workers = []
+        stopped = True
+        for module_name, class_name in (
+                ('library.screen_sleep', 'ScreenSleepManager'),
+                ('library.rgb_dynamic', 'DynamicRgbManager')):
+            module = sys.modules.get(module_name)
+            manager_type = getattr(module, class_name, None)
+            manager = getattr(manager_type, '_instance', None)
+            if manager is not None:
+                try:
+                    stop = getattr(manager, 'stop', None)
+                    if callable(stop):
+                        stop(wait=False)
+                    else:
+                        manager._running = False
+                except Exception as e:
+                    stopped = False
+                    logger.warning(f"Could not stop {class_name}: {e}")
+                worker = getattr(manager, '_thread', None)
+                if worker is not None:
+                    workers.append(worker)
+        deadline = time.monotonic() + timeout
+        for worker in workers:
+            if worker is not threading.current_thread():
+                worker.join(max(0.0, deadline - time.monotonic()))
+        return stopped and all(not worker.is_alive() for worker in workers)
 
     def clean_stop(tray_icon=None):
-        # Turn screen and LEDs off before stopping immediately
-        try:
-            display.turn_off(bypass_queue=True)
-            time.sleep(0.08)
-            display.lcd.closeSerial()
-        except Exception as e:
-            logger.debug(f"clean_stop display turn-off exception: {e}")
-
-        # Signal scheduler to empty action queue
-        scheduler.STOPPING = True
-
-        # Waiting for pending requests to finish
-        wait_for_empty_queue(1.0)
+        # Windows may deliver several shutdown events at once.
+        if not _clean_stop_lock.acquire(blocking=False):
+            return
+        scheduler.stop_queue()
+        workers_stopped = _stop_display_workers()
+        scheduler.discard_pending_queue()
+        serial_idle = wait_for_empty_queue(3.0)
+        if workers_stopped and serial_idle:
+            try:
+                display.turn_off(bypass_queue=True)
+                time.sleep(0.08)
+            except Exception as e:
+                logger.debug(f"clean_stop display turn-off exception: {e}")
+            finally:
+                try:
+                    display.lcd.closeSerial()
+                except Exception as e:
+                    logger.debug(f"clean_stop serial close exception: {e}")
+                scheduler.discard_pending_queue()
+        else:
+            # Exiting releases the port. Closing it while a write is still
+            # running would race that write and could trigger a reconnect.
+            logger.warning("LCD worker did not stop in time; exiting without racing an active write")
 
         # Remove tray icon just before exit
         if tray_icon:
@@ -151,15 +194,22 @@ if __name__ == "__main__":
 
         try:
             # Load Python file with local python interpreter (useful for venvs)
-            configure_file = next(MAIN_DIRECTORY.glob("configure.py"))
-            subprocess.Popen([sys.executable, str(configure_file)])
-        except Exception:
-            # Load binary (for releases) or Python file with system interpreter
-            configure_file = next(MAIN_DIRECTORY.glob("configure*"))
-            if platform.system() == "Windows":
-                subprocess.Popen([str(configure_file)], shell=True)
+            candidates = sorted(MAIN_DIRECTORY.glob("configure.py"))
+            if candidates:
+                subprocess.Popen([sys.executable, str(candidates[0])])
             else:
-                subprocess.Popen([str(configure_file)])
+                # Load binary (for releases) or Python file with system interpreter
+                fallbacks = sorted(MAIN_DIRECTORY.glob("configure*"))
+                if not fallbacks:
+                    logger.error("Configure entry not found (configure.py missing)")
+                    return
+                if platform.system() == "Windows":
+                    subprocess.Popen([str(fallbacks[0])], shell=False)
+                else:
+                    subprocess.Popen([str(fallbacks[0])])
+        except Exception as cfg_err:
+            logger.error(f"Could not open configurator: {cfg_err}")
+            return
 
         clean_stop(tray_icon)
 
@@ -185,12 +235,6 @@ if __name__ == "__main__":
             )
             if event in ctrl_events:
                 logger.info(f"Caught Windows control event {event}, turning off display and exiting")
-                try:
-                    display.turn_off(bypass_queue=True)
-                    time.sleep(0.08)
-                    display.lcd.closeSerial()
-                except Exception:
-                    pass
                 clean_stop()
                 return 1
             return 0
@@ -211,7 +255,7 @@ if __name__ == "__main__":
                     finally:
                         display.lcd.closeSerial()
                     return 1
-                elif wParam in (win32con.PBT_APMRESUMEAUTOMATIC, getattr(win32con, "PBT_APMRESUMESUSPEND", 0x0007)):
+                elif wParam in (win32con.PBT_APMRESUMEAUTOMATIC, getattr(win32con, "PBT_APMRESUMESUSPEND", 0x0007), getattr(win32con, "PBT_APMRESUMECRITICAL", 0x0006)):
                     logger.info("Computer is resuming from sleep: reconnecting display in background...")
                     def _resume_display():
                         time.sleep(2.5)
@@ -229,12 +273,6 @@ if __name__ == "__main__":
                     return 1
             elif msg in (win32con.WM_QUERYENDSESSION, win32con.WM_ENDSESSION):
                 logger.info(f"Windows shutdown/logoff requested (msg={msg}): turning off screen immediately...")
-                try:
-                    display.turn_off(bypass_queue=True)
-                    time.sleep(0.08)
-                    display.lcd.closeSerial()
-                except Exception as e:
-                    logger.warning(f"Error turning off display on shutdown: {e}")
                 clean_stop()
                 return 1
             elif msg in (win32con.WM_CLOSE, win32con.WM_DESTROY, win32con.WM_QUIT):
@@ -280,7 +318,23 @@ if __name__ == "__main__":
 
     # Initialize the display
     logger.info("Initialize display")
-    display.initialize_display()
+    # If the screen is unplugged at startup, InitializeComm() raises. Exiting
+    # here made the watchdog relaunch main.py in a crash loop, so wait for the
+    # display to show up instead (with backoff, and logging only now and then).
+    _init_attempt = 0
+    while True:
+        try:
+            display.initialize_display()
+            if _init_attempt:
+                logger.info(f"Display initialized after {_init_attempt + 1} attempts")
+            break
+        except Exception as init_err:
+            _init_attempt += 1
+            _wait = min(30, 2 * _init_attempt)
+            if _init_attempt == 1 or _init_attempt % 10 == 0:
+                logger.warning(f"Could not initialize display ({init_err}); "
+                               f"retrying every {_wait}s (attempt {_init_attempt})")
+            time.sleep(_wait)
 
     # Start serial queue handler
     scheduler.QueueHandler()
@@ -314,6 +368,7 @@ if __name__ == "__main__":
     scheduler.CustomStats(); time.sleep(0.03)
     scheduler.WeatherStats(); time.sleep(0.03)
     scheduler.PingStats(); time.sleep(0.03)
+    scheduler.ThemeCarousel()
 
     # Start dynamic reactive RGB LED controller
     try:
@@ -344,8 +399,8 @@ if __name__ == "__main__":
     elif platform.system() == "Windows":  # Windows-specific
         import threading
         SHUTDOWN_SIGNAL_FILE = os.path.join(MAIN_DIRECTORY, ".shutdown_signal")
-        # Protege el cambio de tema en runtime frente a lecturas del scheduler.
-        theme_switch_lock = threading.Lock()
+        # NOTA: el cambio de tema en runtime se protege con config.theme_lock
+        # (mismo lock que usa el scheduler). No crear otro lock local aqui.
 
         # Create a hidden window just to be able to receive window message events (for shutdown/logoff clean stop)
         hinst = win32api.GetModuleHandle(None)
@@ -382,7 +437,7 @@ if __name__ == "__main__":
             game_check_counter = 0
             no_game_counter = 0
             ORIGINAL_THEME = config.CONFIG_DATA['config']['THEME']
-            GAMING_THEME = "GamingOverlayLandscape"
+            GAMING_THEME = "GamingOverlayHybrid"
             AUTO_SWITCH_ENABLED = (ORIGINAL_THEME != GAMING_THEME)
 
             while True:

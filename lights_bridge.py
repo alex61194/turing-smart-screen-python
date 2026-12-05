@@ -47,6 +47,36 @@ lock = threading.Lock()
 devices_cache = []
 
 
+# --- Autenticacion para operaciones de escritura ---
+# Mismo token que ac_web.py: variable de entorno AC_WEB_TOKEN o WEB_TOKEN.txt.
+# Se envia en la cabecera "Authorization: Bearer <token>" (o "X-Auth-Token").
+import hmac as _hmac
+
+
+def _load_auth_token():
+    tok = os.environ.get("AC_WEB_TOKEN", "").strip()
+    if not tok:
+        try:
+            with open(os.path.join(str(BASE_DIR), "WEB_TOKEN.txt"), "r", encoding="utf-8") as f:
+                tok = f.read().strip()
+        except OSError:
+            tok = ""
+    return tok
+
+
+AUTH_TOKEN = _load_auth_token()
+
+
+def _is_authorized(handler):
+    if not AUTH_TOKEN:
+        return False  # sin token configurado, las escrituras quedan desactivadas
+    provided = handler.headers.get("X-Auth-Token", "")
+    auth = handler.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        provided = auth[7:].strip()
+    return bool(provided) and _hmac.compare_digest(provided.encode(), AUTH_TOKEN.encode())
+
+
 def load_config():
     if os.path.exists(CONFIG_FILE):
         try:
@@ -160,6 +190,9 @@ class H(BaseHTTPRequestHandler):
                 d = dict(cache)
             self._json(d)
         elif path == "/api/scan":
+            if not _is_authorized(self):
+                self._json({"error": "forbidden"}, 403)
+                return
             results = []
             if HAS_TINYTUYA:
                 try:
@@ -179,6 +212,9 @@ class H(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if not _is_authorized(self):
+            self._json({"error": "forbidden"}, 403)
+            return
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
         path = parsed.path
@@ -341,7 +377,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, X-Auth-Token, Content-Type")
         self.end_headers()
 
     def log_message(self, *a):
@@ -349,7 +385,11 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    BIND_HOST = os.environ.get("BIND_HOST", "0.0.0.0")
+    # Solo local por defecto. Para usarlo desde otro dispositivo: BIND_HOST=0.0.0.0
+    # (las ordenes POST y /api/scan exigen el token de WEB_TOKEN.txt en cualquier caso).
+    BIND_HOST = os.environ.get("BIND_HOST", "127.0.0.1")
     _LOGGER.info("Lights bridge on http://%s:%s/", BIND_HOST, HTTP_PORT)
+    if not AUTH_TOKEN:
+        _LOGGER.warning("Sin AC_WEB_TOKEN ni WEB_TOKEN.txt: las ordenes de control estan desactivadas")
     threading.Thread(target=start_poller, daemon=True).start()
     HTTPServer((BIND_HOST, HTTP_PORT), H).serve_forever()

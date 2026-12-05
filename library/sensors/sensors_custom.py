@@ -2163,12 +2163,25 @@ class _NetSpeedMonitor:
 
     def _loop(self):
         import psutil
-        last_io = psutil.net_io_counters()
+        last_io = None
         last_t = time.monotonic()
         while self._running:
-            time.sleep(1.0)
+            # psutil.net_io_counters() can fail transiently on Windows (e.g.
+            # "GetAdaptersAddresses() syscall failed" when resuming from sleep).
+            # An uncaught error here used to kill the thread and freeze the
+            # speed values until the app was restarted.
+            try:
+                curr_io = psutil.net_io_counters()
+            except Exception as e:
+                logger.debug(f"net_io_counters failed, retrying: {e}")
+                last_io = None
+                time.sleep(2.0)
+                continue
             now = time.monotonic()
-            curr_io = psutil.net_io_counters()
+            if last_io is None:
+                last_io, last_t = curr_io, now
+                time.sleep(1.0)
+                continue
             dt = max(0.1, now - last_t)
             self._dl_rate = max(0.0, (curr_io.bytes_recv - last_io.bytes_recv) / dt)
             self._ul_rate = max(0.0, (curr_io.bytes_sent - last_io.bytes_sent) / dt)
@@ -2176,6 +2189,7 @@ class _NetSpeedMonitor:
             self._ul_str = self._format(self._ul_rate)
             last_io = curr_io
             last_t = now
+            time.sleep(1.0)
 
     def start(self):
         if not self._running:
